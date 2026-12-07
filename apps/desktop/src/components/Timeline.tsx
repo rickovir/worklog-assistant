@@ -69,7 +69,7 @@ function SessionBlock({ day, defaultOpen }: { day: DaySession; defaultOpen: bool
 
 function EntryRow({ entry }: { entry: TimelineEntry }) {
   const when = (
-    <span className="w-28 shrink-0 tabular-nums text-slate-500">
+    <span className="w-40 shrink-0 whitespace-nowrap tabular-nums text-slate-500">
       {formatTime(entry.startedAt)}–{formatTime(entry.endedAt)}
     </span>
   );
