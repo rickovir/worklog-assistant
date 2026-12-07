@@ -27,6 +27,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 windows-sys = "0.101"
 
 # Dev-only
+chrono-tz = "0.10"
 tempfile = "3"
 
 [workspace.lints.rust]

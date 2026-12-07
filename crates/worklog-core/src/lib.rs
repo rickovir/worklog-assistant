@@ -12,6 +12,7 @@ pub mod ids;
 pub mod model;
 pub mod ports;
 pub mod privacy;
+pub mod reporting;
 
 pub use config::{ConfigError, TrackerConfig};
 pub use error::{SourceError, StoreError};
@@ -27,4 +28,8 @@ pub use ports::{
 };
 pub use privacy::{
     MatchKind, PrivacyAction, PrivacyPolicy, PrivacyRule, RuleError, TitleCaptureMode,
+};
+pub use reporting::{
+    AppKind, AppUsage, DailyDashboard, DailySummary, DayRecords, DayWindow, LiveSegmentKind,
+    LiveTail, ReportError, SessionTimeline, TimelineEntry, build_daily_dashboard, local_day_bounds,
 };

@@ -6,14 +6,16 @@
 
 use std::path::{Path, PathBuf};
 
+use chrono::{Local, NaiveDate, TimeDelta, Utc};
 use serde::Serialize;
 use tauri::State;
 use worklog_core::{
-    Activity, IdlePeriod, MatchKind, PrivacyAction, PrivacyPolicy, PrivacyRule, PrivacyRuleId,
-    SessionId, TitleCaptureMode, TrackingSession,
+    Activity, DailyDashboard, IdlePeriod, LiveSegmentKind, LiveTail, MatchKind, PrivacyAction,
+    PrivacyPolicy, PrivacyRule, PrivacyRuleId, SessionId, TitleCaptureMode, TrackingSession,
+    build_daily_dashboard, local_day_bounds,
 };
 use worklog_storage::{OpenMode, SqliteStore, StoreOptions};
-use worklog_tracker::TrackerStatus;
+use worklog_tracker::{CurrentSegment, TrackerStatus};
 
 use crate::error::CommandError;
 use crate::state::AppState;
@@ -97,6 +99,58 @@ pub async fn get_session_timeline(
             activities: store.activities(id)?,
             idle_periods: store.idle_periods(id)?,
         })
+    })
+    .await
+}
+
+/// Parses a `YYYY-MM-DD` calendar date.
+fn parse_date(date: &str) -> Result<NaiveDate, CommandError> {
+    NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|_| {
+        CommandError::InvalidInput(format!("invalid date {date:?}; expected YYYY-MM-DD"))
+    })
+}
+
+/// The session this app is tracking, so its unsaved tail is shown up to now.
+fn live_tail(status: TrackerStatus) -> Option<LiveTail> {
+    let session = status.session?;
+    let open_segment = status.current.map(|current| match current {
+        CurrentSegment::Activity { started_at, .. } => (LiveSegmentKind::Activity, started_at),
+        CurrentSegment::Idle { started_at, .. } => (LiveSegmentKind::Idle, started_at),
+    });
+    Some(LiveTail {
+        session_id: session.id,
+        open_segment,
+    })
+}
+
+/// Totals, time per application and session timelines for one local calendar day
+/// (`YYYY-MM-DD`, in the OS time zone). Read-only; see ADR-0006.
+#[tauri::command]
+pub async fn get_daily_dashboard(
+    state: State<'_, AppState>,
+    date: String,
+) -> Result<DailyDashboard, CommandError> {
+    let date = parse_date(&date)?;
+    let db = state.db_path.clone();
+    let tracker = state.tracker.clone();
+    let gap_threshold = TimeDelta::from_std(state.config.gap_threshold())
+        .map_err(|err| CommandError::Internal(err.to_string()))?;
+    blocking(move || {
+        let day = local_day_bounds(date, &Local)
+            .map_err(|err| CommandError::InvalidInput(err.to_string()))?;
+        let store = SqliteStore::open(&db, OpenMode::ReadOnly, StoreOptions::default())?;
+        let records = store.day_records(day.start, day.end)?;
+        // Status after the read: if the tracker switched segments in between, the new
+        // segment is not in `records` and nothing is extended, so the live tail can
+        // never stretch a segment the tracker has already closed.
+        let live = live_tail(tracker.status());
+        Ok(build_daily_dashboard(
+            day,
+            records,
+            gap_threshold,
+            live,
+            Utc::now(),
+        ))
     })
     .await
 }
@@ -185,4 +239,32 @@ pub async fn delete_privacy_rule(
         Ok(worklog_core::ActivityStore::privacy_policy(&mut store)?)
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_date_accepts_iso_dates_only() {
+        assert_eq!(
+            parse_date("2026-12-07").unwrap(),
+            NaiveDate::from_ymd_opt(2026, 12, 7).unwrap()
+        );
+        for bad in [
+            "",
+            "2026-13-01",
+            "07-12-2026",
+            "2026-12-07T00:00",
+            "yesterday",
+        ] {
+            let err = parse_date(bad).unwrap_err();
+            assert!(matches!(err, CommandError::InvalidInput(_)), "{bad}");
+        }
+    }
+
+    #[test]
+    fn live_tail_is_none_when_not_tracking() {
+        assert_eq!(live_tail(TrackerStatus::default()), None);
+    }
 }

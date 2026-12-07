@@ -39,6 +39,7 @@ pub fn run() {
             commands::get_status,
             commands::list_sessions,
             commands::get_session_timeline,
+            commands::get_daily_dashboard,
             commands::take_recovered_sessions,
             commands::get_privacy_settings,
             commands::set_title_mode,
@@ -86,6 +87,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
 
     app.manage(AppState {
         tracker: Arc::new(tracker),
+        config,
         db_path,
         recovered: Mutex::new(recovered),
     });

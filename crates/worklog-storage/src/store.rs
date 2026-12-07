@@ -20,7 +20,7 @@ const TITLE_MODE_KEY: &str = "title_mode";
 /// that needs the database opens its own store.
 #[derive(Debug)]
 pub struct SqliteStore {
-    conn: Connection,
+    pub(crate) conn: Connection,
     options: StoreOptions,
 }
 
@@ -220,7 +220,7 @@ impl SqliteStore {
 
     // ----- privacy --------------------------------------------------------------------
 
-    fn load_privacy_policy(&self) -> Result<PrivacyPolicy, StoreError> {
+    pub(crate) fn load_privacy_policy(&self) -> Result<PrivacyPolicy, StoreError> {
         let title_mode = self
             .conn
             .query_row(
@@ -438,10 +438,10 @@ impl ActivityStore for SqliteStore {
     }
 }
 
-const SESSION_SELECT: &str =
+pub(crate) const SESSION_SELECT: &str =
     "SELECT id, started_at, ended_at, last_heartbeat_at, status FROM tracking_sessions";
 
-fn session_from_row(row: &Row<'_>) -> rusqlite::Result<TrackingSession> {
+pub(crate) fn session_from_row(row: &Row<'_>) -> rusqlite::Result<TrackingSession> {
     Ok(TrackingSession {
         id: SessionId(row.get(0)?),
         started_at: from_millis(row.get(1)?)?,
@@ -451,7 +451,7 @@ fn session_from_row(row: &Row<'_>) -> rusqlite::Result<TrackingSession> {
     })
 }
 
-fn activity_from_row(row: &Row<'_>) -> rusqlite::Result<Activity> {
+pub(crate) fn activity_from_row(row: &Row<'_>) -> rusqlite::Result<Activity> {
     Ok(Activity {
         id: ActivityId(row.get(0)?),
         session_id: SessionId(row.get(1)?),

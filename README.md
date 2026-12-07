@@ -4,12 +4,18 @@ Local-first Windows desktop app that records foreground application activity dur
 explicitly started tracking sessions. Later phases expose the data to Claude Desktop and
 Claude Code through MCP to draft Jira worklogs.
 
-Phase 1 status: tracking engine, storage, Windows monitoring and a minimal validation UI.
+Status: Phase 1 (tracking engine, storage, Windows monitoring) and Phase 2 (daily
+dashboard) are implemented.
+
+The dashboard shows one local calendar day at a time: tracked, active and idle time, the
+number of sessions (interrupted ones flagged), time per application, the active/idle
+split, and a timeline per session with sleep gaps. Navigate with previous/next, Today,
+or the date picker. Day boundaries and all totals are computed in Rust (ADR-0006).
 
 ## Layout
 
 ```
-crates/worklog-core             domain models, config, privacy policy, ports
+crates/worklog-core             domain models, config, privacy policy, ports, daily reporting
 crates/worklog-storage          SQLite (rusqlite): migrations, repositories, concurrency
 crates/worklog-tracker          session lifecycle, aggregation, recovery (no Tauri/Win32)
 crates/worklog-windows-monitor  Win32 foreground window, process, idle, lock

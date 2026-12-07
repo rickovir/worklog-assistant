@@ -10,6 +10,7 @@
 mod connection;
 mod convert;
 mod migrations;
+mod reporting;
 mod store;
 
 pub use connection::{OpenMode, StoreOptions};

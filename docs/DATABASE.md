@@ -199,6 +199,21 @@ At startup, and before each new session, sessions still `active` whose
 `ended_at = last_heartbeat_at`. Their segments are clamped to that time. A live tracker
 heartbeats every 30 s, so sessions owned by another running instance are left alone.
 
+## Read queries for reports
+
+`SqliteStore::day_records(start, end)` (ADR-0006) loads, in **one** read transaction, the
+rows overlapping a UTC window `[start, end)`; no schema change was needed:
+
+| Rows | Condition |
+|---|---|
+| Sessions | `started_at < end AND (status = 'active' OR coalesce(ended_at, last_heartbeat_at) > start OR started_at >= start)` |
+| Activities, idle periods | Belong to one of those sessions, `started_at < end`, and `ended_at > start` (or the session is active, so a live tail can extend its open segment) |
+
+The segment queries use `ix_activities_session_start` and `ix_idle_periods_session_start`
+(checked by a test with `EXPLAIN QUERY PLAN`). Activities have the current privacy policy
+re-applied. Clipping to the day and all totals are computed in `worklog_core::reporting`,
+not in SQL, so rules added later hide rows before they are counted.
+
 ## Inspecting the database
 
 Read-only, while the app may be running:

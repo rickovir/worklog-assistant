@@ -71,6 +71,63 @@ export interface PrivacyPolicy {
   rules: PrivacyRule[];
 }
 
+/** A local calendar day as a UTC window. `date` is "YYYY-MM-DD". */
+export interface DayWindow {
+  date: string;
+  start: Timestamp;
+  end: Timestamp;
+}
+
+/** Totals for one day, in milliseconds. */
+export interface DailySummary {
+  trackedMs: number;
+  activeMs: number;
+  idleMs: number;
+  inactivityMs: number;
+  lockedMs: number;
+  unrecordedMs: number;
+  sessionCount: number;
+  interruptedCount: number;
+}
+
+export type AppKind = "application" | "excluded" | "unknown";
+
+export interface AppUsage {
+  key: string;
+  kind: AppKind;
+  name: string | null;
+  executablePath: string | null;
+  activeMs: number;
+  share: number;
+  activityCount: number;
+}
+
+export type TimelineEntry =
+  | { kind: "activity"; startedAt: Timestamp; endedAt: Timestamp; durationMs: number; app: ActivityDetails }
+  | { kind: "idle"; startedAt: Timestamp; endedAt: Timestamp; durationMs: number; reason: IdleReason }
+  | { kind: "gap"; startedAt: Timestamp; endedAt: Timestamp; durationMs: number };
+
+/** A session's part of one day. */
+export interface DaySession {
+  session: TrackingSession;
+  startedAt: Timestamp;
+  endedAt: Timestamp;
+  startsBeforeDay: boolean;
+  endsAfterDay: boolean;
+  live: boolean;
+  activeMs: number;
+  idleMs: number;
+  entries: TimelineEntry[];
+}
+
+export interface DailyDashboard {
+  day: DayWindow;
+  generatedAt: Timestamp;
+  summary: DailySummary;
+  apps: AppUsage[];
+  sessions: DaySession[];
+}
+
 /** Shape of every rejected command. */
 export interface CommandError {
   kind: string;
@@ -91,6 +148,8 @@ export const api = {
   listSessions: (limit?: number) => invoke<TrackingSession[]>("list_sessions", { limit }),
   getSessionTimeline: (sessionId: number) =>
     invoke<SessionTimeline>("get_session_timeline", { sessionId }),
+  /** `date` is a local calendar date, "YYYY-MM-DD". */
+  getDailyDashboard: (date: string) => invoke<DailyDashboard>("get_daily_dashboard", { date }),
   takeRecoveredSessions: () => invoke<TrackingSession[]>("take_recovered_sessions"),
   getPrivacySettings: () => invoke<PrivacyPolicy>("get_privacy_settings"),
   setTitleMode: (mode: TitleCaptureMode) => invoke<PrivacyPolicy>("set_title_mode", { mode }),

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use worklog_core::TrackingSession;
+use worklog_core::{TrackerConfig, TrackingSession};
 use worklog_tracker::TrackerHandle;
 
 /// State managed by Tauri. Command handlers open their own short-lived database
@@ -12,6 +12,8 @@ use worklog_tracker::TrackerHandle;
 pub struct AppState {
     /// Handle to the tracker thread (shared so blocking calls can move to a worker).
     pub tracker: Arc<TrackerHandle>,
+    /// Tracker timing; the dashboard uses its gap threshold.
+    pub config: TrackerConfig,
     /// Path of the SQLite database.
     pub db_path: PathBuf,
     /// Sessions closed by startup recovery, shown once to the user.
