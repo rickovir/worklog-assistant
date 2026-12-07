@@ -8,11 +8,13 @@ export function DateNavigator({
   today,
   loading,
   onChange,
+  onExport,
 }: {
   date: string;
   today: string;
   loading: boolean;
   onChange: (date: string) => void;
+  onExport: () => void;
 }) {
   const isToday = date === today;
   return (
@@ -48,6 +50,9 @@ export function DateNavigator({
         aria-label="Pick a date"
       />
       {loading && <span className="text-xs text-slate-400">Updating…</span>}
+      <button type="button" className={`${navButton} ml-auto`} onClick={onExport}>
+        Export JSON…
+      </button>
     </nav>
   );
 }

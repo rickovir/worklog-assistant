@@ -1,0 +1,23 @@
+[package]
+name = "worklog-exporter"
+description = "Versioned JSON export of recorded activity for Worklog Assistant"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+worklog-core.workspace = true
+
+[dev-dependencies]
+chrono-tz.workspace = true
+tempfile.workspace = true
+worklog-storage.workspace = true
+
+[lints]
+workspace = true

@@ -6,6 +6,7 @@ import { api, errorMessage, type PrivacyPolicy, type TrackingSession } from "./a
 import { AppUsage } from "./components/AppUsage";
 import { DateNavigator } from "./components/DateNavigator";
 import { Distribution } from "./components/Distribution";
+import { ExportPanel } from "./components/ExportPanel";
 import { Header } from "./components/Header";
 import { Notices } from "./components/Notices";
 import { PrivacyPanel } from "./components/PrivacyPanel";
@@ -36,6 +37,7 @@ export default function App() {
   const [recovered, setRecovered] = useState<TrackingSession[]>([]);
   const [privacy, setPrivacy] = useState<PrivacyPolicy | null>(null);
   const [privacyVersion, setPrivacyVersion] = useState(0);
+  const [exportOpen, setExportOpen] = useState(false);
 
   const { status, running, busy, toggle } = useTracker(setError);
 
@@ -104,7 +106,22 @@ export default function App() {
         onDismissRecovered={() => setRecovered([])}
         onDismissError={() => setError(null)}
       />
-      <DateNavigator date={date} today={today} loading={dashboard.loading && data !== null} onChange={setDate} />
+      <DateNavigator
+        date={date}
+        today={today}
+        loading={dashboard.loading && data !== null}
+        onChange={setDate}
+        onExport={() => setExportOpen((open) => !open)}
+      />
+      {exportOpen && (
+        <ExportPanel
+          date={date}
+          today={today}
+          running={running}
+          privacy={privacy}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
       {data && dashboard.error && (
         <p className="mt-2 text-xs text-rose-700">
           Showing the last loaded data; refreshing failed: {dashboard.error}

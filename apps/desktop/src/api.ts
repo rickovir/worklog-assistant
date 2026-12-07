@@ -128,6 +128,15 @@ export interface DailyDashboard {
   sessions: DaySession[];
 }
 
+/** Result of a successful JSON export. */
+export interface ExportResult {
+  path: string;
+  bytes: number;
+  dayCount: number;
+  sessionCount: number;
+  activityCount: number;
+}
+
 /** Shape of every rejected command. */
 export interface CommandError {
   kind: string;
@@ -150,6 +159,12 @@ export const api = {
     invoke<SessionTimeline>("get_session_timeline", { sessionId }),
   /** `date` is a local calendar date, "YYYY-MM-DD". */
   getDailyDashboard: (date: string) => invoke<DailyDashboard>("get_daily_dashboard", { date }),
+  /**
+   * Exports local dates `startDate..=endDate` ("YYYY-MM-DD", at most 31 days) to a JSON
+   * file chosen in the native Save dialog. Resolves to `null` when the dialog is cancelled.
+   */
+  exportJson: (startDate: string, endDate: string) =>
+    invoke<ExportResult | null>("export_json", { startDate, endDate }),
   takeRecoveredSessions: () => invoke<TrackingSession[]>("take_recovered_sessions"),
   getPrivacySettings: () => invoke<PrivacyPolicy>("get_privacy_settings"),
   setTitleMode: (mode: TitleCaptureMode) => invoke<PrivacyPolicy>("set_title_mode", { mode }),

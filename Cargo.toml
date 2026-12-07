@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 # Internal crates
 worklog-core = { path = "crates/worklog-core" }
+worklog-exporter = { path = "crates/worklog-exporter" }
 worklog-storage = { path = "crates/worklog-storage" }
 worklog-tracker = { path = "crates/worklog-tracker" }
 worklog-windows-monitor = { path = "crates/worklog-windows-monitor" }

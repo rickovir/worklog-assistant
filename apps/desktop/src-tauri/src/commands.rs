@@ -8,12 +8,14 @@ use std::path::{Path, PathBuf};
 
 use chrono::{Local, NaiveDate, TimeDelta, Utc};
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::DialogExt;
 use worklog_core::{
     Activity, DailyDashboard, IdlePeriod, LiveSegmentKind, LiveTail, MatchKind, PrivacyAction,
     PrivacyPolicy, PrivacyRule, PrivacyRuleId, SessionId, TitleCaptureMode, TrackingSession,
     build_daily_dashboard, local_day_bounds,
 };
+use worklog_exporter::{DateRange, ExportOptions, build_export, v1, write_export};
 use worklog_storage::{OpenMode, SqliteStore, StoreOptions};
 use worklog_tracker::{CurrentSegment, TrackerStatus};
 
@@ -133,8 +135,7 @@ pub async fn get_daily_dashboard(
     let date = parse_date(&date)?;
     let db = state.db_path.clone();
     let tracker = state.tracker.clone();
-    let gap_threshold = TimeDelta::from_std(state.config.gap_threshold())
-        .map_err(|err| CommandError::Internal(err.to_string()))?;
+    let gap_threshold = gap_threshold(&state)?;
     blocking(move || {
         let day = local_day_bounds(date, &Local)
             .map_err(|err| CommandError::InvalidInput(err.to_string()))?;
@@ -151,6 +152,100 @@ pub async fn get_daily_dashboard(
             live,
             Utc::now(),
         ))
+    })
+    .await
+}
+
+/// What an export wrote.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportResult {
+    /// Absolute path of the written file.
+    path: String,
+    /// File size in bytes.
+    bytes: u64,
+    /// Local dates exported.
+    day_count: u32,
+    /// Distinct sessions exported.
+    session_count: u32,
+    /// Activity entries exported.
+    activity_count: usize,
+}
+
+/// Suggested file name for the Save dialog.
+fn suggested_file_name(range: DateRange) -> String {
+    if range.start() == range.end() {
+        format!("worklog-{}.json", range.start())
+    } else {
+        format!("worklog-{}_to_{}.json", range.start(), range.end())
+    }
+}
+
+fn gap_threshold(state: &AppState) -> Result<TimeDelta, CommandError> {
+    TimeDelta::from_std(state.config.gap_threshold())
+        .map_err(|err| CommandError::Internal(err.to_string()))
+}
+
+/// Exports the local dates `startDate..=endDate` (at most 31) to a JSON file chosen in
+/// the native Save dialog (ADR-0007). Returns `null` when the dialog is cancelled.
+///
+/// The path comes from the dialog on the Rust side, never from the webview. The database
+/// is opened read-only and read in one snapshot; the file is written atomically.
+#[tauri::command]
+pub async fn export_json(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    start_date: String,
+    end_date: String,
+) -> Result<Option<ExportResult>, CommandError> {
+    let range = DateRange::new(parse_date(&start_date)?, parse_date(&end_date)?)?;
+    let db = state.db_path.clone();
+    let gap_threshold = gap_threshold(&state)?;
+    blocking(move || {
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_title("Export activity as JSON")
+            .add_filter("JSON", &["json"])
+            .set_file_name(suggested_file_name(range));
+        if let Some(window) = app.get_webview_window("main") {
+            dialog = dialog.set_parent(&window);
+        }
+        let Some(choice) = dialog.blocking_save_file() else {
+            return Ok(None);
+        };
+        let path = choice
+            .into_path()
+            .map_err(|err| CommandError::Internal(format!("unusable file location: {err}")))?;
+
+        let days = range.resolve(&Local)?;
+        let snapshot = SqliteStore::open(&db, OpenMode::ReadOnly, StoreOptions::default())?
+            .export_snapshot(days.start(), days.end())?;
+        let document = build_export(
+            &days,
+            &Local,
+            &snapshot.records,
+            &snapshot.policy,
+            &ExportOptions {
+                time_zone_name: iana_time_zone::get_timezone().ok(),
+                gap_threshold,
+                generated_at: Utc::now(),
+                generator_version: app.package_info().version.to_string(),
+            },
+        );
+        let bytes = write_export(&document, &path)?;
+        Ok(Some(ExportResult {
+            path: path.display().to_string(),
+            bytes,
+            day_count: document.summary.day_count,
+            session_count: document.summary.session_count,
+            activity_count: document
+                .days
+                .iter()
+                .flat_map(|d| &d.timeline)
+                .filter(|e| matches!(e, v1::TimelineEntry::Activity { .. }))
+                .count(),
+        }))
     })
     .await
 }
@@ -260,6 +355,32 @@ mod tests {
         ] {
             let err = parse_date(bad).unwrap_err();
             assert!(matches!(err, CommandError::InvalidInput(_)), "{bad}");
+        }
+    }
+
+    #[test]
+    fn suggested_file_names_name_the_dates() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        assert_eq!(
+            suggested_file_name(DateRange::single(day)),
+            "worklog-2026-12-07.json"
+        );
+        let range = DateRange::new(NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(), day).unwrap();
+        assert_eq!(
+            suggested_file_name(range),
+            "worklog-2026-12-01_to_2026-12-07.json"
+        );
+    }
+
+    #[test]
+    fn export_ranges_are_validated_as_invalid_input() {
+        let start = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        for end in [
+            NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+            NaiveDate::from_ymd_opt(2027, 1, 1).unwrap(),
+        ] {
+            let err = CommandError::from(DateRange::new(start, end).unwrap_err());
+            assert!(matches!(err, CommandError::InvalidInput(_)), "{err}");
         }
     }
 

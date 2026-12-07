@@ -4,7 +4,8 @@
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 use worklog_core::{
-    Activity, DayRecords, IdlePeriod, IdlePeriodId, SessionId, StoreError, TrackingSession,
+    Activity, DayRecords, IdlePeriod, IdlePeriodId, PrivacyPolicy, SessionId, StoreError,
+    TrackingSession,
 };
 
 use crate::connection::map_err;
@@ -74,6 +75,22 @@ impl SqliteStore {
         start: DateTime<Utc>,
         end: DateTime<Utc>,
     ) -> Result<DayRecords, StoreError> {
+        Ok(self.export_snapshot(start, end)?.records)
+    }
+
+    /// Like [`Self::day_records`] for an arbitrary window (an export's date range), plus
+    /// the privacy policy that was applied, all read in the same transaction. Read-only:
+    /// nothing is written, and on an [`crate::OpenMode::ReadOnly`] connection nothing
+    /// can be.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] on backend failure.
+    pub fn export_snapshot(
+        &self,
+        start: DateTime<Utc>,
+        end: DateTime<Utc>,
+    ) -> Result<RecordSnapshot, StoreError> {
         let (start, end) = (to_millis(start), to_millis(end));
         // A deferred transaction: with WAL, the first read fixes the snapshot and never
         // blocks the writer.
@@ -105,12 +122,25 @@ impl SqliteStore {
             rows.collect::<Result<Vec<_>, _>>().map_err(map_err)?
         };
         tx.commit().map_err(map_err)?;
-        Ok(DayRecords {
-            sessions,
-            activities,
-            idle_periods,
+        Ok(RecordSnapshot {
+            records: DayRecords {
+                sessions,
+                activities,
+                idle_periods,
+            },
+            policy,
         })
     }
+}
+
+/// Records of a UTC window and the privacy policy applied to them, from one read
+/// transaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordSnapshot {
+    /// Sessions, privacy-filtered activities and idle periods overlapping the window.
+    pub records: DayRecords,
+    /// The policy that was applied to `records.activities`.
+    pub policy: PrivacyPolicy,
 }
 
 fn query_sessions(
@@ -137,6 +167,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::{OpenMode, StoreOptions};
 
     /// 2027-01-15T08:00:00Z; the test "day" is `[t(0), t(DAY))`.
     fn t(seconds: i64) -> DateTime<Utc> {
@@ -290,5 +321,97 @@ mod tests {
                 "{index} not used: {plan:?}"
             );
         }
+    }
+
+    #[test]
+    fn export_snapshot_covers_multiple_days_and_returns_the_applied_policy() {
+        let mut store = SqliteStore::open_in_memory().unwrap();
+        let day1 = stopped_session(&mut store, 100, 200, "Code.exe");
+        let crossing = stopped_session(&mut store, DAY - 60, DAY + 60, "Slack.exe");
+        let day3 = stopped_session(&mut store, 2 * DAY + 10, 2 * DAY + 20, "chrome.exe");
+        let outside = stopped_session(&mut store, 3 * DAY + 10, 3 * DAY + 20, "Late.exe");
+        store
+            .add_privacy_rule(
+                &PrivacyRule::new(MatchKind::ProcessName, "slack", PrivacyAction::Exclude).unwrap(),
+                t(5 * DAY),
+            )
+            .unwrap();
+
+        let snapshot = store.export_snapshot(t(0), t(3 * DAY)).unwrap();
+        let ids: Vec<_> = snapshot.records.sessions.iter().map(|s| s.id).collect();
+        assert_eq!(ids, [day1, crossing, day3]);
+        assert!(!ids.contains(&outside));
+        assert_eq!(snapshot.policy.rules.len(), 1);
+        let crossing_activity = snapshot
+            .records
+            .activities
+            .iter()
+            .find(|a| a.session_id == crossing)
+            .unwrap();
+        assert_eq!(crossing_activity.details.title_state, TitleState::Excluded);
+        assert!(crossing_activity.details.process_name.is_none());
+        // `day_records` is the same read without the policy.
+        assert_eq!(
+            store.day_records(t(0), t(3 * DAY)).unwrap(),
+            snapshot.records
+        );
+    }
+
+    #[test]
+    fn export_snapshot_on_a_read_only_connection_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("worklog.db");
+        {
+            let mut writer =
+                SqliteStore::open(&path, OpenMode::ReadWriteMigrate, StoreOptions::default())
+                    .unwrap();
+            stopped_session(&mut writer, 100, 200, "Code.exe");
+            let session = writer.start_session(t(300)).unwrap();
+            open(
+                &mut writer,
+                session.id,
+                None,
+                NewSegment::Idle(IdleReason::Inactivity),
+                t(300),
+            );
+        }
+        let dump = |store: &SqliteStore| -> Vec<String> {
+            let mut rows = Vec::new();
+            for table in [
+                "tracking_sessions",
+                "activities",
+                "idle_periods",
+                "privacy_rules",
+                "settings",
+            ] {
+                let mut stmt = store
+                    .conn
+                    .prepare(&format!("SELECT * FROM {table} ORDER BY 1"))
+                    .unwrap();
+                let columns = stmt.column_count();
+                let mut query = stmt.query([]).unwrap();
+                while let Some(row) = query.next().unwrap() {
+                    let values: Vec<String> = (0..columns)
+                        .map(|i| format!("{:?}", row.get_ref(i).unwrap()))
+                        .collect();
+                    rows.push(format!("{table}: {}", values.join("|")));
+                }
+            }
+            rows
+        };
+
+        let reader = SqliteStore::open(&path, OpenMode::ReadOnly, StoreOptions::default()).unwrap();
+        let before = dump(&reader);
+        let snapshot = reader.export_snapshot(t(0), t(DAY)).unwrap();
+        assert_eq!(snapshot.records.sessions.len(), 2);
+        assert_eq!(dump(&reader), before);
+        // The active session was neither recovered nor closed by the read.
+        assert!(
+            snapshot
+                .records
+                .sessions
+                .iter()
+                .any(|s| s.status == SessionStatus::Active)
+        );
     }
 }

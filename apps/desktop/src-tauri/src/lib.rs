@@ -32,6 +32,7 @@ const DATABASE_FILE: &str = "worklog.db";
 pub fn run() {
     init_logging();
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
             commands::start_tracking,
@@ -40,6 +41,7 @@ pub fn run() {
             commands::list_sessions,
             commands::get_session_timeline,
             commands::get_daily_dashboard,
+            commands::export_json,
             commands::take_recovered_sessions,
             commands::get_privacy_settings,
             commands::set_title_mode,

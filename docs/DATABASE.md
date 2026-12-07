@@ -201,8 +201,10 @@ heartbeats every 30 s, so sessions owned by another running instance are left al
 
 ## Read queries for reports
 
-`SqliteStore::day_records(start, end)` (ADR-0006) loads, in **one** read transaction, the
-rows overlapping a UTC window `[start, end)`; no schema change was needed:
+`SqliteStore::export_snapshot(start, end)` loads, in **one** read transaction, the privacy
+policy and the rows overlapping a UTC window `[start, end)`; `day_records` (ADR-0006, the
+dashboard) returns the rows of the same snapshot, and the JSON export (ADR-0007) uses the
+whole snapshot so every day of a range is read consistently. No schema change was needed:
 
 | Rows | Condition |
 |---|---|

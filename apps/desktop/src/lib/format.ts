@@ -39,6 +39,18 @@ export function addDays(key: string, days: number): string {
   return dateKey(date);
 }
 
+/** Number of calendar dates from `start` to `end`, inclusive. */
+export function inclusiveDays(start: string, end: string): number {
+  return Math.round((parseKey(end).getTime() - parseKey(start).getTime()) / 86_400_000) + 1;
+}
+
+/** "12.4 KB", "3.1 MB". */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 /** "Mon, 7 Dec 2026". */
 export function formatLongDate(key: string): string {
   return parseKey(key).toLocaleDateString([], {
