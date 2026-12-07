@@ -1,0 +1,20 @@
+[package]
+name = "worklog-storage"
+description = "SQLite persistence for Worklog Assistant: connections, migrations, repositories"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+rusqlite.workspace = true
+tracing.workspace = true
+worklog-core.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

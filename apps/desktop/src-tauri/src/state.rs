@@ -1,0 +1,31 @@
+//! Managed application state.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use worklog_core::TrackingSession;
+use worklog_tracker::TrackerHandle;
+
+/// State managed by Tauri. Command handlers open their own short-lived database
+/// connections; the tracker thread owns its own (ADR-0003).
+#[derive(Debug)]
+pub struct AppState {
+    /// Handle to the tracker thread (shared so blocking calls can move to a worker).
+    pub tracker: Arc<TrackerHandle>,
+    /// Path of the SQLite database.
+    pub db_path: PathBuf,
+    /// Sessions closed by startup recovery, shown once to the user.
+    pub recovered: Mutex<Vec<TrackingSession>>,
+}
+
+impl AppState {
+    /// Returns and clears the sessions recovered at startup.
+    pub fn take_recovered(&self) -> Vec<TrackingSession> {
+        std::mem::take(
+            &mut *self
+                .recovered
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        )
+    }
+}

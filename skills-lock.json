@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "rust-skills": {
+      "commit": "0e94a9e517cb2539bfd30694f5d785f610c27374",
+      "computedHash": "b6f486972d704a07a85678ccf8f4a47b2a5a21d69e93eccc9caeb027dc8edadb",
+      "skillPath": "SKILL.md",
+      "source": "leonardomso/rust-skills",
+      "sourceType": "github"
+    },
+    "tauri": {
+      "commit": "0917e24145934449497e0afe27edbbbbee2e0ff2",
+      "computedHash": "a8f93043ca09405cba0779af14fab4c91d95473e951edce8802e98b58e3ed9ba",
+      "skillPath": "skills/tauri/SKILL.md",
+      "source": "Lynricsy/HyperSkills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

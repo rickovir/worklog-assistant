@@ -1,0 +1,111 @@
+//! Worklog Assistant desktop shell: wires the workspace crates into Tauri.
+//!
+//! Startup recovers sessions abandoned by a crash (never resuming them) and spawns the
+//! tracker thread in the stopped state. Tracking starts only from the `start_tracking`
+//! command. On exit, a running session is finished as `interrupted`.
+
+mod commands;
+mod error;
+mod state;
+
+use std::sync::{Arc, Mutex};
+
+use chrono::Utc;
+use tauri::{App, AppHandle, Emitter, Manager, RunEvent};
+use worklog_core::{SystemClock, TrackerConfig};
+use worklog_storage::{OpenMode, SqliteStore, StoreOptions};
+use worklog_tracker::{Engine, Tracker, TrackerEvent, recover_interrupted_sessions};
+use worklog_windows_monitor::{WindowsForegroundSource, WindowsInputSource};
+
+use crate::state::AppState;
+
+/// Event carrying the new [`worklog_tracker::TrackerStatus`].
+pub const EVENT_ACTIVITY_CHANGED: &str = "tracking://activity-changed";
+/// Event emitted when the session was closed by another instance.
+pub const EVENT_SESSION_LOST: &str = "tracking://session-lost";
+/// Event carrying a non-fatal tracker error message.
+pub const EVENT_ERROR: &str = "tracking://error";
+
+const DATABASE_FILE: &str = "worklog.db";
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    init_logging();
+    let app = tauri::Builder::default()
+        .setup(setup)
+        .invoke_handler(tauri::generate_handler![
+            commands::start_tracking,
+            commands::stop_tracking,
+            commands::get_status,
+            commands::list_sessions,
+            commands::get_session_timeline,
+            commands::take_recovered_sessions,
+            commands::get_privacy_settings,
+            commands::set_title_mode,
+            commands::add_privacy_rule,
+            commands::set_privacy_rule_enabled,
+            commands::delete_privacy_rule,
+        ])
+        .build(tauri::generate_context!())
+        .expect("tauri application failed to build");
+
+    app.run(|handle, event| {
+        if let RunEvent::Exit = event
+            && let Some(state) = handle.try_state::<AppState>()
+        {
+            state.tracker.shutdown();
+        }
+    });
+}
+
+fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
+    let data_dir = app.path().app_data_dir()?;
+    std::fs::create_dir_all(&data_dir)?;
+    let db_path = data_dir.join(DATABASE_FILE);
+    tracing::info!(path = %db_path.display(), "opening database");
+
+    // This connection migrates the schema, runs recovery, then belongs to the tracker.
+    let mut store = SqliteStore::open(
+        &db_path,
+        OpenMode::ReadWriteMigrate,
+        StoreOptions::default(),
+    )?;
+    let recovered = recover_interrupted_sessions(&mut store, Utc::now())?;
+
+    let config = TrackerConfig::default();
+    config.validate()?;
+    let handle = app.handle().clone();
+    let tracker = Tracker::spawn(
+        Engine::new(store, config),
+        config.poll_interval,
+        WindowsForegroundSource,
+        WindowsInputSource,
+        SystemClock,
+        move |event| emit(&handle, event),
+    );
+
+    app.manage(AppState {
+        tracker: Arc::new(tracker),
+        db_path,
+        recovered: Mutex::new(recovered),
+    });
+    Ok(())
+}
+
+fn emit(handle: &AppHandle, event: TrackerEvent) {
+    let result = match event {
+        TrackerEvent::StatusChanged(status) => handle.emit(EVENT_ACTIVITY_CHANGED, status),
+        TrackerEvent::SessionLost => handle.emit(EVENT_SESSION_LOST, ()),
+        TrackerEvent::Error(message) => handle.emit(EVENT_ERROR, message),
+    };
+    if let Err(err) = result {
+        tracing::warn!(error = %err, "could not emit tracker event");
+    }
+}
+
+fn init_logging() {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    // Fails only if a subscriber is already installed, which is harmless.
+    let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
+}

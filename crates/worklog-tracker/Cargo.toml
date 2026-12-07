@@ -1,0 +1,22 @@
+[package]
+name = "worklog-tracker"
+description = "Tracking engine: session lifecycle, polling, aggregation, recovery. No Tauri, no Win32."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+worklog-core.workspace = true
+
+[dev-dependencies]
+worklog-storage.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
