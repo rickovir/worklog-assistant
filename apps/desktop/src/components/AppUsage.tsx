@@ -10,7 +10,7 @@ export function AppUsage({ apps }: { apps: AppUsageRow[] }) {
   const max = apps[0]?.activeMs ?? 0;
 
   return (
-    <section className="rounded-md border border-slate-200 bg-white p-4" aria-label="Time per application">
+    <section className="min-w-0 rounded-md border border-slate-200 bg-white p-4" aria-label="Time per application">
       <h3 className="font-semibold">Applications</h3>
       {apps.length === 0 ? (
         <p className="mt-2 text-slate-500">No active time on this day.</p>

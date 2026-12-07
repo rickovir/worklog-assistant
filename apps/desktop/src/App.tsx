@@ -81,7 +81,9 @@ export default function App() {
         <>
           <SummaryCards summary={data.summary} />
           <Distribution summary={data.summary} />
-          <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(16rem,2fr)_3fr]">
+          {/* minmax(0, …) tracks: a column's minimum must not be its content's min-content width,
+              or long unwrapped titles widen the page. */}
+          <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(16rem,2fr)_minmax(0,3fr)]">
             <AppUsage apps={data.apps} />
             <Timeline sessions={data.sessions} />
           </div>

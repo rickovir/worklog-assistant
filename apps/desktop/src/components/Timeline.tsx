@@ -11,7 +11,7 @@ const statusBadge: Record<SessionStatus | "live", { label: string; className: st
 
 export function Timeline({ sessions }: { sessions: DaySession[] }) {
   return (
-    <section className="rounded-md border border-slate-200 bg-white p-4" aria-label="Timeline">
+    <section className="min-w-0 rounded-md border border-slate-200 bg-white p-4" aria-label="Timeline">
       <h3 className="font-semibold">Timeline</h3>
       <div className="mt-3 space-y-3">
         {sessions.map((s, i) => (
@@ -28,7 +28,7 @@ function SessionBlock({ day, defaultOpen }: { day: DaySession; defaultOpen: bool
   const end = day.live ? "now" : formatTime(day.endedAt);
 
   return (
-    <div className="rounded-md border border-slate-200">
+    <div className="min-w-0 rounded-md border border-slate-200">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -52,7 +52,7 @@ function SessionBlock({ day, defaultOpen }: { day: DaySession; defaultOpen: bool
         (day.entries.length === 0 ? (
           <p className="border-t border-slate-100 px-3 py-2 text-slate-500">Nothing recorded yet.</p>
         ) : (
-          <ol className="max-h-96 overflow-y-auto border-t border-slate-100">
+          <ol className="max-h-96 overflow-x-hidden overflow-y-auto border-t border-slate-100">
             {day.entries.map((entry, i) => (
               <EntryRow key={`${i}-${entry.kind}-${entry.startedAt}`} entry={entry} />
             ))}
@@ -77,24 +77,24 @@ function EntryRow({ entry }: { entry: TimelineEntry }) {
 
   if (entry.kind === "gap") {
     return (
-      <li className="flex gap-3 border-t border-dashed border-slate-200 bg-slate-50 px-3 py-1 text-slate-400 first:border-t-0">
+      <li className="flex min-w-0 gap-3 border-t border-dashed border-slate-200 bg-slate-50 px-3 py-1 text-slate-400 first:border-t-0">
         {when}
         {length}
-        <span className="italic">Not recorded (sleep or hibernate)</span>
+        <span className="min-w-0 flex-1 truncate italic">Not recorded (sleep or hibernate)</span>
       </li>
     );
   }
   return (
-    <li className="flex gap-3 border-t border-slate-100 px-3 py-1 first:border-t-0">
+    <li className="flex min-w-0 gap-3 border-t border-slate-100 px-3 py-1 first:border-t-0">
       {when}
       {length}
       {entry.kind === "activity" ? (
-        <span className="min-w-0 truncate">
+        <span className="min-w-0 flex-1 truncate" title={`${appLabel(entry.app)} ${titleLabel(entry.app)}`}>
           <span className="font-medium">{appLabel(entry.app)}</span>{" "}
           <span className="text-slate-600">{titleLabel(entry.app)}</span>
         </span>
       ) : (
-        <span className="text-slate-500">Idle — {idleLabel(entry.reason)}</span>
+        <span className="min-w-0 flex-1 truncate text-slate-500">Idle — {idleLabel(entry.reason)}</span>
       )}
     </li>
   );
