@@ -7,6 +7,7 @@ import { AppUsage } from "./components/AppUsage";
 import { DateNavigator } from "./components/DateNavigator";
 import { Distribution } from "./components/Distribution";
 import { ExportPanel } from "./components/ExportPanel";
+import { GitPanel } from "./components/GitPanel";
 import { Header } from "./components/Header";
 import { Notices } from "./components/Notices";
 import { PrivacyPanel } from "./components/PrivacyPanel";
@@ -129,6 +130,7 @@ export default function App() {
       )}
       {body}
       {privacy && <PrivacyPanel policy={privacy} onChange={updatePrivacy} />}
+      <GitPanel onError={setError} />
     </main>
   );
 }

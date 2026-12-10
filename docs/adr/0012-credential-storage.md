@@ -79,6 +79,13 @@ crate with `unsafe` code (after `worklog-windows-monitor`): the crate denies
 be removed without its token. Deleting the token first means a failure leaves a
 connection without a token (re-enter it) rather than a token without a connection.
 
+**Database failure after the token was deleted** (Stage 4 follow-up, tested): the
+connection row stays, `connection_secret` returns `None`, `orphaned_credentials` is
+empty, and retrying `remove_evidence_source` completes the removal; a token already
+deleted outside the app does not block removal either. The provider-connection stage
+must show such a connection as "token missing" with **Remove again** and **Enter a new
+token**, without blocking other connections (ADR-0013).
+
 ### Secrets in memory, logs and data
 
 - Tokens are never stored in SQLite (`evidence_sources.credential_name` holds only the

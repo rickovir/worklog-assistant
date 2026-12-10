@@ -15,6 +15,7 @@ worklog-core = { path = "crates/worklog-core" }
 worklog-credentials = { path = "crates/worklog-credentials" }
 worklog-evidence = { path = "crates/worklog-evidence" }
 worklog-exporter = { path = "crates/worklog-exporter" }
+worklog-git = { path = "crates/worklog-git" }
 worklog-storage = { path = "crates/worklog-storage" }
 worklog-tracker = { path = "crates/worklog-tracker" }
 worklog-windows-monitor = { path = "crates/worklog-windows-monitor" }

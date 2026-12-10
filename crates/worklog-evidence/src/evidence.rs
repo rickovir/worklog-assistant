@@ -81,6 +81,10 @@ const COMMIT_FIELDS: &[FieldClass] = &[
     fc("sha", I),
     fc("parents", I),
     fc("authorEmail", D),
+    fc("authorName", D),
+    fc("committer.type", I),
+    fc("committer.name", D),
+    fc("committer.email", D),
     fc("authoredAt", I),
     fc("committedAt", I),
     fc("subject", D),
@@ -575,6 +579,12 @@ pub struct FileChange {
 pub struct CommitFacts {
     /// Author email exactly as Git reports it.
     pub author_email: String,
+    /// Author name exactly as Git reports it.
+    pub author_name: String,
+    /// Committer email exactly as Git reports it. Kept only when it is one of yours.
+    pub committer_email: String,
+    /// Committer name exactly as Git reports it. Kept only when the committer is you.
+    pub committer_name: String,
     /// Parent hashes.
     pub parents: Vec<CommitSha>,
     /// Author time.
@@ -604,12 +614,35 @@ impl EvidenceAttributes {
     }
 }
 
+/// Who committed a commit you authored. Another person's name or email is never kept
+/// (ADR-0008): a committer who is not you is recorded only as [`Committer::Other`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "type")]
+pub enum Committer {
+    /// The committer email matches one of your enabled identities.
+    Me {
+        /// Committer name, as Git reports it (`None` when blank).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// Committer email (lowercase).
+        email: Email,
+    },
+    /// Someone else committed it (for example a maintainer applying your patch).
+    Other,
+}
+
 /// Attributes of a commit **you** authored. The two times stay separate instants and are
 /// never turned into a duration. Which clones and refs it was seen on is sync data.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommitAttributes {
     author_email: Email,
+    // Added after format version 1 was fixed: absent (and skipped) in revisions stored
+    // before Stage 4, so their canonical form and content hash are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    author_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    committer: Option<Committer>,
     parents: Vec<CommitSha>,
     authored_at: DateTime<Utc>,
     committed_at: DateTime<Utc>,
@@ -628,8 +661,19 @@ impl CommitAttributes {
         if identities.classify_author(&facts.author_email) != Authorship::SelfAuthored {
             return Err(EvidenceError::NotSelfAuthored);
         }
+        let committer =
+            if identities.classify_author(&facts.committer_email) == Authorship::SelfAuthored {
+                Committer::Me {
+                    name: non_blank(&facts.committer_name),
+                    email: Email::parse(&facts.committer_email)?,
+                }
+            } else {
+                Committer::Other
+            };
         Ok(Self {
             author_email: Email::parse(&facts.author_email)?,
+            author_name: non_blank(&facts.author_name),
+            committer: Some(committer),
             parents: facts.parents,
             authored_at: facts.authored_at,
             committed_at: facts.committed_at,
@@ -643,6 +687,18 @@ impl CommitAttributes {
     #[must_use]
     pub fn author_email(&self) -> &Email {
         &self.author_email
+    }
+
+    /// Your author name, when recorded.
+    #[must_use]
+    pub fn author_name(&self) -> Option<&str> {
+        self.author_name.as_deref()
+    }
+
+    /// Who committed it, when recorded.
+    #[must_use]
+    pub fn committer(&self) -> Option<&Committer> {
+        self.committer.as_ref()
     }
 
     /// Parent hashes.
@@ -680,6 +736,11 @@ impl CommitAttributes {
     pub fn files(&self) -> &[FileChange] {
         &self.files
     }
+}
+
+fn non_blank(text: &str) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
 }
 
 text_enum!(

@@ -57,6 +57,9 @@ recorded here. The evidence model is in ADR-0008.
   diffs or file contents.
 - A stage 4 hostile-repository test checks that `.git` is byte-for-byte unchanged, and
   that no `core.fsmonitor`, pager, `diff.external` or textconv program runs.
+- *Implemented and amended by ADR-0013:* the exact commands and `-c` overrides, an
+  environment allowlist, `config --show-scope` and `--version` as allowed reads, and
+  `--no-ext-diff`/`--no-textconv` on the one command that can diff.
 
 ### Credentials
 

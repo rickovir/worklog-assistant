@@ -19,6 +19,7 @@ A virtual Cargo workspace:
 crates/worklog-core             domain models, config, privacy policy, interfaces (traits), errors
 crates/worklog-credentials      connection tokens in Windows Credential Manager (ADR-0012)
 crates/worklog-evidence         development evidence domain model (ADR-0008), no I/O
+crates/worklog-git              local Git collector: discovery, safe git.exe runner (ADR-0013)
 crates/worklog-storage          rusqlite connections, migrations, repositories
 crates/worklog-tracker          session lifecycle, polling loop, aggregation, recovery
 crates/worklog-windows-monitor  Win32: foreground window, process info, idle, lock state
@@ -30,7 +31,8 @@ Dependency rules:
 - `worklog-core` depends on no workspace crate.
 - `evidence`, `tracker`, and `windows-monitor` depend only on `core`; `credentials`
   depends on no workspace crate; `storage` depends on `core`, `evidence` (ADR-0010) and
-  `credentials` (ADR-0012).
+  `credentials` (ADR-0012); `git` depends on `core`, `evidence` and `storage`
+  (ADR-0013).
 - `tracker` talks to the OS and the database only through traits defined in `core`
   (`Clock`, `ForegroundSource`, `IdleSource`, `ActivityStore`), so it is testable with
   fakes and has no Tauri or Win32 dependency.

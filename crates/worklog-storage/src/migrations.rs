@@ -357,6 +357,61 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     CREATE UNIQUE INDEX ux_evidence_sources_local_git
         ON evidence_sources (provider) WHERE provider = 'local_git';
     ",
+    // 0004: local Git collector configuration and repository status (ADR-0013). Adds
+    // tables only; no existing table is altered.
+    "
+    -- Configuration: where to look for repositories.
+    CREATE TABLE git_scan_roots (
+        path_key   TEXT    PRIMARY KEY CHECK (length(path_key) > 0),
+        path       TEXT    NOT NULL CHECK (length(path) > 0),
+        created_at INTEGER NOT NULL
+    ) WITHOUT ROWID;
+
+    -- Configuration: repositories you registered by hand.
+    CREATE TABLE git_manual_repositories (
+        path_key   TEXT    PRIMARY KEY CHECK (length(path_key) > 0),
+        path       TEXT    NOT NULL CHECK (length(path) > 0),
+        created_at INTEGER NOT NULL
+    ) WITHOUT ROWID;
+
+    -- Configuration: your Git email identities. One row per address; `sources` lists
+    -- where it came from (IdentitySource JSON). A switched-off address never matches.
+    CREATE TABLE git_identities (
+        email      TEXT    PRIMARY KEY CHECK (length(email) > 2 AND email = lower(email)),
+        sources    TEXT    NOT NULL
+            CHECK (json_valid(sources) AND json_type(sources) = 'array'),
+        enabled    INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    ) WITHOUT ROWID;
+
+    -- Configuration: evidence content retention (RetentionSettings).
+    CREATE TABLE evidence_settings (
+        key   TEXT PRIMARY KEY CHECK (length(key) > 0),
+        value TEXT NOT NULL
+    ) WITHOUT ROWID;
+
+    -- Sync metadata: every repository the collector found, readable or not, and the
+    -- outcome of its last sync. Never part of evidence.
+    CREATE TABLE git_repositories (
+        path_key       TEXT    PRIMARY KEY CHECK (length(path_key) > 0),
+        path           TEXT    NOT NULL CHECK (length(path) > 0),
+        clone_id       INTEGER REFERENCES local_clones (id) ON DELETE SET NULL,
+        status         TEXT    NOT NULL
+            CHECK (status IN ('ok', 'unreadable', 'failed', 'excluded', 'missing')),
+        error_code     TEXT,
+        error_detail   TEXT,
+        head_state     TEXT    CHECK (head_state IN ('branch', 'detached', 'unborn')),
+        head_ref       TEXT,
+        head_sha       TEXT,
+        worktree_count INTEGER NOT NULL DEFAULT 0 CHECK (worktree_count >= 0),
+        commits_added  INTEGER NOT NULL DEFAULT 0 CHECK (commits_added >= 0),
+        last_sync_at   INTEGER NOT NULL,
+        last_ok_at     INTEGER,
+        CHECK ((status IN ('ok', 'excluded', 'missing')) = (error_code IS NULL))
+    ) WITHOUT ROWID;
+    CREATE INDEX ix_git_repositories_clone ON git_repositories (clone_id);
+    ",
 ];
 
 /// Tables created by migration 0001. Migrations 0002 and later never alter them.

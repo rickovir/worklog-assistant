@@ -181,9 +181,9 @@ fn files_in(dir: &Path) -> Vec<String> {
 }
 
 #[test]
-fn schema_version_is_three() {
-    assert_eq!(SCHEMA_VERSION, 3);
-    assert_eq!(MIGRATIONS.len(), 3);
+fn schema_version_is_four() {
+    assert_eq!(SCHEMA_VERSION, 4);
+    assert_eq!(MIGRATIONS.len(), 4);
 }
 
 #[test]
@@ -388,15 +388,18 @@ fn a_newer_schema_is_refused_without_a_backup() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("worklog.db");
     drop(open(&db).unwrap());
-    raw_rw(&db).pragma_update(None, "user_version", 4).unwrap();
+    let newer = SCHEMA_VERSION + 1;
+    raw_rw(&db)
+        .pragma_update(None, "user_version", newer)
+        .unwrap();
     let err = open(&db).unwrap_err();
     assert!(
         matches!(
             err,
             StoreError::SchemaVersion {
-                found: 4,
+                found,
                 expected: SCHEMA_VERSION
-            }
+            } if found == newer
         ),
         "{err:?}"
     );

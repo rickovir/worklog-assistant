@@ -74,7 +74,7 @@ pub mod window;
 pub use error::EvidenceError;
 pub use evidence::{
     Actor, ApprovalAttributes, ApprovalSource, COMMON_FIELD_CLASSES, ChangeRequestAttributes,
-    ChangeRequestCommit, ChangeRequestState, CommitAttributes, CommitFacts, ContentHash,
+    ChangeRequestCommit, ChangeRequestState, CommitAttributes, CommitFacts, Committer, ContentHash,
     EvidenceAttributes, EvidenceItem, EvidenceKind, EvidenceRevision, EvidenceUid, EvidenceUrl,
     FileChange, GitLabApprovalKey, OtherPerson, Provider, REVISION_FORMAT_VERSION,
     RequestedReviewer, ReviewAttributes, ReviewCommentAttributes, ReviewRequestAction,

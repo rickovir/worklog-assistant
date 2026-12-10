@@ -6,6 +6,7 @@
 
 mod commands;
 mod error;
+mod git;
 mod state;
 
 use std::sync::{Arc, Mutex};
@@ -48,6 +49,19 @@ pub fn run() {
             commands::add_privacy_rule,
             commands::set_privacy_rule_enabled,
             commands::delete_privacy_rule,
+            git::get_git_overview,
+            git::choose_git_folder,
+            git::add_git_scan_root,
+            git::remove_git_scan_root,
+            git::add_git_repository,
+            git::remove_git_repository,
+            git::exclude_git_repository,
+            git::forget_git_repository,
+            git::add_git_identity,
+            git::add_github_noreply_identity,
+            git::set_git_identity_enabled,
+            git::remove_git_identity,
+            git::sync_git_now,
         ])
         .build(tauri::generate_context!())
         .expect("tauri application failed to build");
@@ -92,6 +106,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         config,
         db_path,
         recovered: Mutex::new(recovered),
+        git_sync: Arc::new(Mutex::new(())),
     });
     Ok(())
 }

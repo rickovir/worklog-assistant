@@ -45,7 +45,7 @@ row_id!(
     LocalCloneRowId
 );
 
-fn invalid(message: impl Into<String>) -> StoreError {
+pub(crate) fn invalid(message: impl Into<String>) -> StoreError {
     StoreError::InvalidData(message.into())
 }
 
@@ -285,7 +285,10 @@ fn key_from_row(row: &Row<'_>, start: usize) -> rusqlite::Result<RemoteRepositor
     })
 }
 
-fn clone_row(conn: &Connection, id: &LocalCloneId) -> Result<Option<(i64, bool)>, StoreError> {
+pub(crate) fn clone_row(
+    conn: &Connection,
+    id: &LocalCloneId,
+) -> Result<Option<(i64, bool)>, StoreError> {
     conn.query_row(
         "SELECT id, excluded FROM local_clones WHERE worktree_key = ?1",
         [id.as_str()],

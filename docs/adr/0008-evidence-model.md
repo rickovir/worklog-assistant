@@ -117,6 +117,10 @@ Three separate entities:
     every repository.
   - The committer is never considered, so a cherry-pick of someone else's commit is not
     yours.
+  - *Added in Stage 4 (ADR-0013):* a commit also records your author name and its
+    committer: `Me { name, email }` when the committer email is an enabled identity,
+    otherwise `Other` with no name or email. Both fields are optional and skipped when
+    absent, so earlier commit revisions keep their hash.
   - Only your commits become evidence. A commit item's actor is always you.
 - **Provider items:** the actor is `Me` when the provider's user id equals your account
   id on that instance. Otherwise it is another person, recorded by login and/or user id

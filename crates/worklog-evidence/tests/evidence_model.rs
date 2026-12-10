@@ -4,11 +4,11 @@ use chrono::{DateTime, TimeZone, Utc};
 use worklog_evidence::{
     Actor, ApprovalAttributes, ApprovalSource, AssociationBasis, Authorship, COMMON_FIELD_CLASSES,
     ChangeRequestAttributes, ChangeRequestCommit, ChangeRequestState, CommitAttributes,
-    CommitFacts, CommitSha, Email, EmailIdentity, EvidenceAttributes, EvidenceError, EvidenceItem,
-    EvidenceKind, EvidenceRevision, EvidenceSyncState, EvidenceUrl, FileChange, GitLabApprovalKey,
-    GitLabInstance, IdentitySet, IdentitySource, LocalCloneId, OtherPerson, PrivacyClass,
-    ProjectId, ProjectMap, ProjectResolution, Provider, RemoteRepositoryKey, RepositoryRef,
-    RequestedReviewer, RetentionSettings, ReviewAttributes, ReviewCommentAttributes,
+    CommitFacts, CommitSha, Committer, Email, EmailIdentity, EvidenceAttributes, EvidenceError,
+    EvidenceItem, EvidenceKind, EvidenceRevision, EvidenceSyncState, EvidenceUrl, FileChange,
+    GitLabApprovalKey, GitLabInstance, IdentitySet, IdentitySource, LocalCloneId, OtherPerson,
+    PrivacyClass, ProjectId, ProjectMap, ProjectResolution, Provider, RemoteRepositoryKey,
+    RepositoryRef, RequestedReviewer, RetentionSettings, ReviewAttributes, ReviewCommentAttributes,
     ReviewRequestAction, ReviewRequestAttributes, RevisionDraft, RevisionOutcome, SubmittedReview,
     SubmittedReviewState, SyncRunId, UpstreamStatus,
 };
@@ -57,6 +57,9 @@ fn bodies_on() -> RetentionSettings {
 fn commit_facts(author_email: &str, body: Option<&str>) -> CommitFacts {
     CommitFacts {
         author_email: author_email.to_owned(),
+        author_name: "Me".to_owned(),
+        committer_email: "me@example.com".to_owned(),
+        committer_name: "Me".to_owned(),
         parents: vec![sha('b')],
         authored_at: at(9, 0),
         committed_at: at(9, 5),
@@ -218,8 +221,40 @@ fn content_hash_is_deterministic_and_pinned() {
     // Pinned: a change to the canonical form must bump REVISION_FORMAT_VERSION.
     assert_eq!(
         commit_revision(None).content_hash().as_str(),
-        "4ea33a51512aa16f95b2bd4908794197a130ebf635b98cebb9f67d29f1f94c62"
+        "d8d672ebadbaf496f2912e47a26a77bcd69be955a0c1a7a9eb9d704c946efe7d"
     );
+}
+
+#[test]
+fn commits_stored_before_author_and_committer_names_keep_their_hash() {
+    // A format-1 commit revision as stored before Stage 4: no authorName, no committer.
+    let mut json = serde_json::to_value(commit_revision(None)).unwrap();
+    let attributes = json["attributes"].as_object_mut().unwrap();
+    assert!(attributes.remove("authorName").is_some());
+    assert!(attributes.remove("committer").is_some());
+    json["contentHash"] =
+        serde_json::json!("4ea33a51512aa16f95b2bd4908794197a130ebf635b98cebb9f67d29f1f94c62");
+    let old: EvidenceRevision = serde_json::from_value(json).expect("old hash still verifies");
+    let EvidenceAttributes::Commit(commit) = old.attributes() else {
+        panic!("a commit")
+    };
+    assert_eq!(commit.author_name(), None);
+    assert_eq!(commit.committer(), None);
+}
+
+#[test]
+fn a_committer_who_is_not_me_is_kept_without_name_or_email() {
+    let mut facts = commit_facts("me@example.com", None);
+    facts.committer_email = "maintainer@example.org".to_owned();
+    facts.committer_name = "Maintainer".to_owned();
+    let attributes = CommitAttributes::from_facts(&identities(), facts).unwrap();
+    assert_eq!(attributes.committer(), Some(&Committer::Other));
+    let json = serde_json::to_string(&attributes).unwrap();
+    assert!(
+        !json.contains("maintainer") && !json.contains("Maintainer"),
+        "{json}"
+    );
+    assert_eq!(attributes.author_name(), Some("Me"));
 }
 
 #[test]

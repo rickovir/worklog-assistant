@@ -143,6 +143,55 @@ export interface CommandError {
   message: string;
 }
 
+// ----- Local Git collector (ADR-0013) -------------------------------------------------
+
+export type GitRepositoryState = "ok" | "unreadable" | "failed" | "excluded" | "missing";
+
+export interface GitExecutable {
+  path: string | null;
+  version: string | null;
+  error: string | null;
+}
+
+export interface GitIdentity {
+  email: string;
+  enabled: boolean;
+  sources: string[];
+  userAdded: boolean;
+}
+
+export interface GitRepository {
+  path: string;
+  cloneId: string | null;
+  state: GitRepositoryState;
+  errorCode: string | null;
+  errorDetail: string | null;
+  head: string | null;
+  worktreeCount: number;
+  commitsAdded: number;
+  lastSyncAt: Timestamp;
+  lastOkAt: Timestamp | null;
+  manual: boolean;
+}
+
+export interface GitOverview {
+  git: GitExecutable;
+  scanRoots: string[];
+  manualRepositories: string[];
+  identities: GitIdentity[];
+  repositories: GitRepository[];
+}
+
+export interface GitSyncSummary {
+  status: "ok" | "partial" | "failed";
+  repositories: number;
+  failed: number;
+  commitsFound: number;
+  revisionsAdded: number;
+  scanTruncated: boolean;
+  missingRoots: string[];
+  overview: GitOverview;
+}
 export function errorMessage(err: unknown): string {
   if (typeof err === "object" && err !== null && "message" in err) {
     return String((err as CommandError).message);
@@ -173,6 +222,22 @@ export const api = {
   setPrivacyRuleEnabled: (id: number, enabled: boolean) =>
     invoke<PrivacyPolicy>("set_privacy_rule_enabled", { id, enabled }),
   deletePrivacyRule: (id: number) => invoke<PrivacyPolicy>("delete_privacy_rule", { id }),
+  getGitOverview: () => invoke<GitOverview>("get_git_overview"),
+  chooseGitFolder: () => invoke<string | null>("choose_git_folder"),
+  addGitScanRoot: (path: string) => invoke<GitOverview>("add_git_scan_root", { path }),
+  removeGitScanRoot: (path: string) => invoke<GitOverview>("remove_git_scan_root", { path }),
+  addGitRepository: (path: string) => invoke<GitOverview>("add_git_repository", { path }),
+  removeGitRepository: (path: string) => invoke<GitOverview>("remove_git_repository", { path }),
+  excludeGitRepository: (cloneId: string) => invoke<GitOverview>("exclude_git_repository", { cloneId }),
+  forgetGitRepository: (path: string, cloneId: string | null) =>
+    invoke<GitOverview>("forget_git_repository", { path, cloneId }),
+  addGitIdentity: (email: string) => invoke<GitOverview>("add_git_identity", { email }),
+  addGitHubNoReplyIdentity: (userId: number, login: string) =>
+    invoke<GitOverview>("add_github_noreply_identity", { userId, login }),
+  setGitIdentityEnabled: (email: string, enabled: boolean) =>
+    invoke<GitOverview>("set_git_identity_enabled", { email, enabled }),
+  removeGitIdentity: (email: string) => invoke<GitOverview>("remove_git_identity", { email }),
+  syncGitNow: () => invoke<GitSyncSummary>("sync_git_now"),
 };
 
 export const events = {

@@ -12,6 +12,7 @@ mod connection;
 mod connections;
 mod convert;
 mod evidence;
+mod git_collector;
 mod migrations;
 mod reporting;
 mod store;
@@ -21,6 +22,8 @@ mod connection_tests;
 #[cfg(test)]
 mod evidence_tests;
 #[cfg(test)]
+mod git_collector_tests;
+#[cfg(test)]
 mod migration_tests;
 
 pub use backup::BackupError;
@@ -29,6 +32,9 @@ pub use evidence::{
     EvidenceObservation, EvidenceSource, EvidenceSourceId, LocalCloneRowId, NewEvidenceSource,
     PurgeSummary, RecordOutcome, RemoteRepositoryId, StoredEvidence, StoredLocalClone,
     StoredRemoteRepository, SyncRun,
+};
+pub use git_collector::{
+    ConfiguredPath, GitRepositoryState, GitRepositoryStatus, HeadState, StoredGitIdentity,
 };
 pub use migrations::{SCHEMA_VERSION, V1_TABLES};
 pub use store::SqliteStore;

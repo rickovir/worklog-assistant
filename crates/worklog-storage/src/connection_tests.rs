@@ -412,3 +412,63 @@ fn tokens_never_reach_sqlite_exports_or_diagnostics() {
     assert!(contains(&bytes, "WorklogAssistant/github/github.com"));
     assert!(diagnostics.contains("Secret(<redacted>)"));
 }
+
+/// Stage 4 follow-up: the credential is deleted first, so a database failure after it
+/// leaves a connection whose token is gone. The connection must stay listed (nothing
+/// half-removed), report no token, and a second removal must finish the job. The
+/// provider-connection stage must offer exactly this recovery (ADR-0012).
+#[test]
+fn a_database_failure_after_the_credential_was_deleted_leaves_a_retryable_connection() {
+    let mut store = SqliteStore::open_in_memory().unwrap();
+    let mut credentials = MemoryCredentialStore::new();
+    let id = store
+        .add_connection(&mut credentials, &github(&store, "me"), &secret("a"), at(8))
+        .unwrap();
+    store
+        .conn
+        .execute_batch(
+            "CREATE TEMP TRIGGER refuse_source_delete BEFORE DELETE ON evidence_sources
+             BEGIN SELECT RAISE(ABORT, 'simulated database failure'); END;",
+        )
+        .unwrap();
+
+    let err = store
+        .remove_evidence_source(id, &mut credentials)
+        .unwrap_err();
+    assert!(matches!(err, StoreError::Backend(_)), "{err:?}");
+    assert!(
+        credentials.list().unwrap().is_empty(),
+        "the credential was already deleted"
+    );
+    let sources = store.evidence_sources().unwrap();
+    assert_eq!(sources.len(), 1, "the connection row is still there");
+    assert!(sources[0].credential_name.is_some());
+    assert!(
+        store.connection_secret(&credentials, id).unwrap().is_none(),
+        "the connection reports a missing token instead of failing"
+    );
+    assert!(store.orphaned_credentials(&credentials).unwrap().is_empty());
+
+    // Recovery: retrying the removal once the database works again completes it; the
+    // missing credential is not an error.
+    store
+        .conn
+        .execute_batch("DROP TRIGGER refuse_source_delete;")
+        .unwrap();
+    store.remove_evidence_source(id, &mut credentials).unwrap();
+    assert!(store.evidence_sources().unwrap().is_empty());
+}
+
+#[test]
+fn a_credential_deleted_outside_the_app_does_not_block_removal() {
+    let mut store = SqliteStore::open_in_memory().unwrap();
+    let mut credentials = MemoryCredentialStore::new();
+    let id = store
+        .add_connection(&mut credentials, &github(&store, "me"), &secret("a"), at(8))
+        .unwrap();
+    let name = credentials.list().unwrap().remove(0);
+    assert!(credentials.delete(&name).unwrap());
+    assert!(store.connection_secret(&credentials, id).unwrap().is_none());
+    store.remove_evidence_source(id, &mut credentials).unwrap();
+    assert!(store.evidence_sources().unwrap().is_empty());
+}

@@ -4464,7 +4464,9 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "worklog-core",
+ "worklog-evidence",
  "worklog-exporter",
+ "worklog-git",
  "worklog-storage",
  "worklog-tracker",
  "worklog-windows-monitor",
@@ -4497,6 +4499,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "worklog-git"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "worklog-core",
+ "worklog-evidence",
+ "worklog-storage",
+]
+
+[[package]]
 name = "worklog-storage"
 version = "0.1.0"
 dependencies = [
@@ -4504,6 +4522,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "tempfile",
+ "thiserror 2.0.21",
  "tracing",
  "worklog-core",
  "worklog-credentials",

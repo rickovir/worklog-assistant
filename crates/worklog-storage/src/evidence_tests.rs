@@ -95,6 +95,9 @@ pub(crate) fn pull_request(id: u64, title: &str) -> EvidenceRevision {
 fn commit(c: char, minute: u32) -> EvidenceRevision {
     let facts = CommitFacts {
         author_email: "me@example.com".to_owned(),
+        author_name: "Me".to_owned(),
+        committer_email: "me@example.com".to_owned(),
+        committer_name: "Me".to_owned(),
         parents: vec![],
         authored_at: at(9, minute),
         committed_at: at(9, minute),

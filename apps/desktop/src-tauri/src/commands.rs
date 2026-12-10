@@ -26,7 +26,7 @@ use crate::state::AppState;
 const DEFAULT_SESSION_LIMIT: u32 = 20;
 const MAX_SESSION_LIMIT: u32 = 200;
 
-async fn blocking<T, F>(work: F) -> Result<T, CommandError>
+pub(crate) async fn blocking<T, F>(work: F) -> Result<T, CommandError>
 where
     T: Send + 'static,
     F: FnOnce() -> Result<T, CommandError> + Send + 'static,
@@ -36,7 +36,7 @@ where
         .map_err(|err| CommandError::Internal(format!("worker failed: {err}")))?
 }
 
-fn open(db_path: &Path) -> Result<SqliteStore, CommandError> {
+pub(crate) fn open(db_path: &Path) -> Result<SqliteStore, CommandError> {
     Ok(SqliteStore::open(
         db_path,
         OpenMode::ReadWriteMigrate,

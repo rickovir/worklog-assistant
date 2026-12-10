@@ -1,12 +1,12 @@
 # Database
 
 Worklog Assistant stores everything in one local SQLite file. This document describes
-the schema as implemented (schema version **3**: migrations `0001` to `0003` in
+the schema as implemented (schema version **4**: migrations `0001` to `0004` in
 `crates/worklog-storage/src/migrations.rs`). The v1 DDL below was taken from a live
 database (`sqlite_master`). Design rationale is in ADR-0003 (concurrency), ADR-0004
 (schema), ADR-0005 (tracking semantics), ADR-0008 (evidence model), ADR-0010 (evidence
-storage and migration safety), ADR-0011 (evidence provenance) and ADR-0012 (credential
-storage).
+storage and migration safety), ADR-0011 (evidence provenance), ADR-0012 (credential
+storage) and ADR-0013 (local Git collector).
 
 ## Location
 
@@ -210,6 +210,19 @@ secret, a token or a credential-bearing URL.
 | `sync_cursors` | Sync metadata | Resume point per source and scope. |
 | `clone_sightings` | Sync metadata | Commit seen in a clone on a ref, first and last seen. |
 
+## Local Git collector tables (migration 0004)
+
+| Table | Kind | Contents |
+|---|---|---|
+| `git_scan_roots` | Configuration | Folders scanned for repositories: `path_key` (normalised, primary key), path as entered. |
+| `git_manual_repositories` | Configuration | Repositories you added by hand, same shape. |
+| `git_identities` | Configuration | One row per address of yours (lowercase, primary key): `sources` (JSON array of `IdentitySource`), `enabled`. Repository-config addresses start switched off. |
+| `evidence_settings` | Configuration | Key/value; `retention` holds `RetentionSettings` JSON (bodies off when absent). |
+| `git_repositories` | Sync metadata | Per repository folder: `clone_id` (when readable), `status` (`ok`/`unreadable`/`failed`/`excluded`/`missing`), `error_code` + actionable `error_detail` (only for unreadable/failed, enforced by `CHECK`), HEAD (`branch`/`detached`/`unborn`, ref, sha), worktree count, commits added, last sync, last success. |
+
+The local Git cursor lives in `sync_cursors` (scope `clone:<worktree key>`): the tips
+collected, the clone's row id and a fingerprint of the enabled identities and body
+setting (ADR-0013).
 Deleting an evidence item cascades to its revisions, state, observations, sightings and
 override. `evidence_sources` allows at most one `local_git` row. Exclusion and forgetting
 are described in ADR-0010; source removal (only that source's observations) in ADR-0011.

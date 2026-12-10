@@ -18,6 +18,8 @@ pub struct AppState {
     pub db_path: PathBuf,
     /// Sessions closed by startup recovery, shown once to the user.
     pub recovered: Mutex<Vec<TrackingSession>>,
+    /// Held while a Git sync runs, so only one runs at a time.
+    pub git_sync: Arc<Mutex<()>>,
 }
 
 impl AppState {
