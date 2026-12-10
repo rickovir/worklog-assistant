@@ -80,7 +80,7 @@ impl TryFrom<RepositoryKeyView> for RepositoryRef {
     }
 }
 
-fn repository_label(repository: &RepositoryRef) -> String {
+pub(crate) fn repository_label(repository: &RepositoryRef) -> String {
     match repository {
         RepositoryRef::Remote(key) => key.to_string(),
         RepositoryRef::LocalOnly(clone) => clone.as_str().to_owned(),

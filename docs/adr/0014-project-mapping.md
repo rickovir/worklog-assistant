@@ -73,7 +73,7 @@ matching then reports both and decides nothing.
 |---|---|---|---|
 | `name` | lowercase words (runs of letters and digits): `Acme API` = `acme-api` = `ACME_API` | a whole name, word for word | **suggestions only**, for unassigned repositories (repository name, clone folder name). The project's own name counts as a name alias here. |
 | `folder` | one folder name, lowercase; paths (`\`, `/`, `:`) rejected | any folder of a clone's path, exactly (`acme` matches `C:\work\acme\api`, not `acme-tools`) | resolving commits whose repositories are not assigned (below), and suggestions |
-| `title_keyword` | lowercase words, at least 3 letters or digits | the words as a phrase of whole words in a title | stored and matchable (`match_title_keywords`); **not applied** this stage: window context resolution comes later |
+| `title_keyword` | lowercase words, at least 3 letters or digits | the words as a phrase of whole words in a title | window activity of active projects (window context resolution, ADR-0017); never evidence |
 
 ### Resolution
 
@@ -95,7 +95,7 @@ Computed when read for one item (`resolve_project`) or all of them
 
 Rules that hold throughout:
 - Nothing is chosen for you. Name aliases, project names, title keywords, root commits
-  and timing never resolve evidence.
+  and timing never resolve evidence. (Title keywords resolve window activity only, ADR-0017.)
 - Nothing is written to evidence: changing a link, alias or override changes the next
   read, including for all past evidence.
 - Revisions, hashes and provenance are unchanged; this is tested by snapshotting every

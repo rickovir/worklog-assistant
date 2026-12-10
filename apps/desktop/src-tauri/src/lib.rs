@@ -11,6 +11,7 @@ mod github;
 mod gitlab;
 mod projects;
 mod state;
+mod window_context;
 
 use std::sync::{Arc, Mutex};
 
@@ -90,6 +91,8 @@ pub fn run() {
             projects::unassign_project_repository,
             projects::add_project_alias,
             projects::remove_project_alias,
+            window_context::get_window_context,
+            window_context::set_activity_project,
         ])
         .build(tauri::generate_context!())
         .expect("tauri application failed to build");

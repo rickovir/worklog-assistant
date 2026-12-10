@@ -181,9 +181,9 @@ fn files_in(dir: &Path) -> Vec<String> {
 }
 
 #[test]
-fn schema_version_is_six() {
-    assert_eq!(SCHEMA_VERSION, 6);
-    assert_eq!(MIGRATIONS.len(), 6);
+fn schema_version_is_seven() {
+    assert_eq!(SCHEMA_VERSION, 7);
+    assert_eq!(MIGRATIONS.len(), 7);
 }
 
 #[test]

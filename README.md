@@ -59,5 +59,8 @@ The database lives in `%APPDATA%\com.worklogassistant.desktop\worklog.db`.
 - No keyboard input, clipboard or screenshots are captured.
 - Polls are aggregated into activities; they are never stored individually.
 - Window titles pass through privacy rules before they are stored and again when read.
+- Window activity is matched to projects from the application name and window title only,
+  after privacy rules; nothing is guessed from timing and ambiguous matches stay undecided
+  (ADR-0017).
 
 See `docs/adr/` for the design decisions.

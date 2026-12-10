@@ -14,6 +14,7 @@ import { Header } from "./components/Header";
 import { Notices } from "./components/Notices";
 import { PrivacyPanel } from "./components/PrivacyPanel";
 import { ProjectsPanel } from "./components/ProjectsPanel";
+import { WindowContextPanel } from "./components/WindowContextPanel";
 import { EmptyState, ErrorState, LoadingState } from "./components/States";
 import { SummaryCards } from "./components/SummaryCards";
 import { Timeline } from "./components/Timeline";
@@ -137,6 +138,7 @@ export default function App() {
       <GitHubPanel onError={setError} />
       <GitLabPanel onError={setError} />
       <ProjectsPanel onError={setError} />
+      <WindowContextPanel date={date} onError={setError} />
     </main>
   );
 }

@@ -1,13 +1,13 @@
 # Database
 
 Worklog Assistant stores everything in one local SQLite file. This document describes
-the schema as implemented (schema version **6**: migrations `0001` to `0006` in
+the schema as implemented (schema version **7**: migrations `0001` to `0007` in
 `crates/worklog-storage/src/migrations.rs`). The v1 DDL below was taken from a live
 database (`sqlite_master`). Design rationale is in ADR-0003 (concurrency), ADR-0004
 (schema), ADR-0005 (tracking semantics), ADR-0008 (evidence model), ADR-0010 (evidence
 storage and migration safety), ADR-0011 (evidence provenance), ADR-0012 (credential
-storage), ADR-0013 (local Git collector), ADR-0014 (project mapping) and ADR-0015 (GitHub
-connector).
+storage), ADR-0013 (local Git collector), ADR-0014 (project mapping), ADR-0015 (GitHub
+connector) and ADR-0017 (window context resolver).
 
 ## Location
 
@@ -260,6 +260,16 @@ the approval system-note wording was confirmed). These are bookkeeping, never ev
 Deleting an evidence item cascades to its revisions, state, observations, sightings and
 override. `evidence_sources` allows at most one `local_git` row. Exclusion and forgetting
 are described in ADR-0010; source removal (only that source's observations) in ADR-0011.
+
+## Window context table (migration 0007)
+
+| Table | Kind | Contents |
+|---|---|---|
+| `activity_project_overrides` | Interpretation | Your manual assignment of one activity to a project: `activity_id` (primary key) → `activities`, `project_id` → `projects` (both `ON DELETE CASCADE`), `created_at`. Index on `project_id`. |
+
+Everything else about window context (which repository and project an activity's title
+points at, and why not) is computed when read and never stored (ADR-0017). The
+`activities` rows are referenced, never altered.
 
 ## Invariants
 

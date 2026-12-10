@@ -166,8 +166,8 @@ text_enum!(
         /// A folder name, matched against every folder of a clone's path, ignoring case.
         /// Resolves commits of clones whose repositories are not linked to any project.
         Folder => "folder",
-        /// Words matched as a phrase inside a window title. Stored now; window titles
-        /// are resolved in a later stage.
+        /// Words matched as a phrase of whole words inside a window title, for active
+        /// projects only (window context resolution, ADR-0017).
         TitleKeyword => "title_keyword",
     }
 );
@@ -180,7 +180,7 @@ pub const MAX_ALIAS_CHARS: usize = 100;
 pub const MIN_TITLE_KEYWORD_CHARS: usize = 3;
 
 /// Lowercase words: runs of letters and digits.
-fn words(text: &str) -> Vec<String> {
+pub(crate) fn words(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .map(str::to_lowercase)

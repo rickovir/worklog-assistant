@@ -106,7 +106,7 @@ pub async fn get_session_timeline(
 }
 
 /// Parses a `YYYY-MM-DD` calendar date.
-fn parse_date(date: &str) -> Result<NaiveDate, CommandError> {
+pub(crate) fn parse_date(date: &str) -> Result<NaiveDate, CommandError> {
     NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|_| {
         CommandError::InvalidInput(format!("invalid date {date:?}; expected YYYY-MM-DD"))
     })

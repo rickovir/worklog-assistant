@@ -469,6 +469,18 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     CREATE INDEX ix_source_repositories_repository
         ON source_repositories (remote_repository_id);
     ",
+    // 0007: manual project assignments of window activity (ADR-0017). An interpretation
+    // table only: the activity rows (a v1 table) are referenced, never altered; deleting
+    // the activity or the project removes the assignment.
+    "
+    CREATE TABLE activity_project_overrides (
+        activity_id INTEGER PRIMARY KEY REFERENCES activities (id) ON DELETE CASCADE,
+        project_id  INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+        created_at  INTEGER NOT NULL
+    );
+    CREATE INDEX ix_activity_project_overrides_project
+        ON activity_project_overrides (project_id);
+    ",
 ];
 
 /// Tables created by migration 0001. Migrations 0002 and later never alter them.

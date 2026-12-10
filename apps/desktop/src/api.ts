@@ -401,6 +401,43 @@ export interface ProjectOverview {
   ambiguousCount: number;
   unresolvedCount: number;
 }
+
+/** One repository name found in a window title (ADR-0017). */
+export interface ContextHit {
+  repository: string;
+  matched: string;
+  strong: boolean;
+}
+
+export type ContextStatus = "resolved" | "ambiguous" | "unresolved";
+export type ContextBasis = "manual" | "repository" | "folderAlias" | "titleKeyword";
+
+/** One activity with the project its process name and title point at. */
+export interface ActivityContext {
+  activityId: number;
+  startedAt: Timestamp;
+  endedAt: Timestamp;
+  seconds: number;
+  processName: string | null;
+  windowTitle: string | null;
+  titleState: TitleState;
+  status: ContextStatus;
+  projectId: number | null;
+  projectIds: number[];
+  repository: string | null;
+  basis: ContextBasis | null;
+  explanation: string;
+  hits: ContextHit[];
+}
+
+export interface WindowContextDay {
+  date: string;
+  activities: ActivityContext[];
+  resolvedSeconds: number;
+  ambiguousSeconds: number;
+  unresolvedSeconds: number;
+}
+
 export function errorMessage(err: unknown): string {
   if (typeof err === "object" && err !== null && "message" in err) {
     return String((err as CommandError).message);
@@ -486,6 +523,9 @@ export const api = {
   addProjectAlias: (projectId: number, kind: AliasKind, value: string) =>
     invoke<ProjectOverview>("add_project_alias", { projectId, kind, value }),
   removeProjectAlias: (aliasId: number) => invoke<ProjectOverview>("remove_project_alias", { aliasId }),
+  getWindowContext: (date: string) => invoke<WindowContextDay>("get_window_context", { date }),
+  setActivityProject: (date: string, activityId: number, projectId: number | null) =>
+    invoke<WindowContextDay>("set_activity_project", { date, activityId, projectId }),
 };
 
 export const events = {

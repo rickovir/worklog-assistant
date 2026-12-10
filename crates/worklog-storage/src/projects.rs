@@ -403,7 +403,7 @@ fn repository_links(conn: &Connection) -> Result<Vec<(ProjectId, RepositoryRef)>
     rows.collect::<Result<_, _>>().map_err(map_err)
 }
 
-fn aliases(conn: &Connection) -> Result<Vec<StoredProjectAlias>, StoreError> {
+pub(crate) fn aliases(conn: &Connection) -> Result<Vec<StoredProjectAlias>, StoreError> {
     let mut stmt = conn
         .prepare(
             "SELECT id, project_id, kind, value, created_at FROM project_aliases
@@ -788,8 +788,8 @@ impl SqliteStore {
         aliases(&self.conn)
     }
 
-    /// Matches window-title keywords of active projects. Nothing calls this yet: window
-    /// context resolution is a later stage.
+    /// Matches window-title keywords of active projects (the same index window context
+    /// resolution uses, ADR-0017).
     ///
     /// # Errors
     /// [`StoreError`] on backend failure or invalid stored data.
@@ -798,7 +798,7 @@ impl SqliteStore {
     }
 
     /// Aliases of active projects; with `names`, each project's own name as a name alias.
-    fn active_alias_index(&self, names: bool) -> Result<AliasIndex, StoreError> {
+    pub(crate) fn active_alias_index(&self, names: bool) -> Result<AliasIndex, StoreError> {
         let active: BTreeMap<ProjectId, StoredProject> = self
             .projects()?
             .into_iter()

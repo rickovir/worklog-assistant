@@ -18,6 +18,7 @@ mod projects;
 mod reporting;
 mod source_repositories;
 mod store;
+mod window_context;
 
 #[cfg(test)]
 mod connection_tests;
@@ -31,6 +32,8 @@ mod migration_tests;
 mod project_tests;
 #[cfg(test)]
 mod source_repository_tests;
+#[cfg(test)]
+mod window_context_tests;
 
 pub use backup::BackupError;
 pub use connection::{OpenMode, StoreOptions};
@@ -49,3 +52,4 @@ pub use projects::{
 };
 pub use source_repositories::{SourceRepository, SourceRepositoryStatus};
 pub use store::SqliteStore;
+pub use window_context::ResolvedActivity;

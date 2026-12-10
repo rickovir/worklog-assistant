@@ -23,7 +23,8 @@ const ALIAS_HINT: Record<AliasKind, string> = {
   name: "Another name for the project. Only used to suggest it for unassigned repositories with that name.",
   folder:
     "A folder name (not a path). Commits from clones inside such a folder belong to the project when none of their repositories is assigned.",
-  title_keyword: "Words to look for in window titles. Saved now; used when window activity is mapped in a later stage.",
+  title_keyword:
+    "Words to look for in window titles, as whole words. Window activity whose title contains them belongs to the project, unless another project also matches.",
 };
 
 const HOST_LABEL: Record<ProjectRepository["hostKind"], string> = {

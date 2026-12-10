@@ -61,6 +61,7 @@ macro_rules! text_enum {
     };
 }
 
+pub mod context;
 pub mod error;
 pub mod evidence;
 pub mod git;
@@ -71,6 +72,10 @@ pub mod repository;
 pub mod sync;
 pub mod window;
 
+pub use context::{
+    AmbiguityReason, ContextBasis, ContextRepository, ContextResolution, MIN_STRONG_NAME_CHARS,
+    MatchStrength, RepositoryHit, UnresolvedReason, WindowContext, WindowContextResolver,
+};
 pub use error::EvidenceError;
 pub use evidence::{
     Actor, ApprovalAttributes, ApprovalSource, COMMON_FIELD_CLASSES, ChangeRequestAttributes,

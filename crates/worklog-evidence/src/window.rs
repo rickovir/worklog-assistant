@@ -47,6 +47,18 @@ impl WindowActivityEvidence {
         Provider::WindowsActivity
     }
 
+    /// The activity's row id.
+    #[must_use]
+    pub fn activity_id(&self) -> worklog_core::ActivityId {
+        self.activity.id
+    }
+
+    /// The filtered activity.
+    #[must_use]
+    pub fn into_activity(self) -> Activity {
+        self.activity
+    }
+
     /// Start of the span.
     #[must_use]
     pub fn started_at(&self) -> DateTime<Utc> {
