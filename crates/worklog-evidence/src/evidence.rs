@@ -270,7 +270,12 @@ impl TryFrom<RawItem> for EvidenceItem {
     fn try_from(raw: RawItem) -> Result<Self, Self::Error> {
         let tag = uid_tag(raw.kind, raw.provider);
         let prefix_ok = match raw.provider {
-            Provider::LocalGit | Provider::GitHub => raw.uid.0.starts_with(&format!("{tag}:")),
+            Provider::LocalGit => raw.uid.0.starts_with(&format!("{tag}:")),
+            Provider::GitHub => {
+                raw.uid.0.starts_with(&format!("{tag}:"))
+                    || (raw.kind == EvidenceKind::ReviewComment
+                        && raw.uid.0.starts_with(&format!("{GITHUB_ISSUE_COMMENT}:")))
+            }
             Provider::GitLab => {
                 raw.uid.0.starts_with("gitlab:") && raw.uid.0.contains(&format!(":{tag}:"))
             }
@@ -287,6 +292,10 @@ impl TryFrom<RawItem> for EvidenceItem {
         })
     }
 }
+
+/// Uid prefix of a GitHub pull request's conversation comment. Issue comments and review
+/// comments are numbered separately by GitHub, so they need different prefixes.
+const GITHUB_ISSUE_COMMENT: &str = "github:issue_comment";
 
 /// The `<provider>:<kind>` part of a uid (GitLab puts the instance in between).
 fn uid_tag(kind: EvidenceKind, provider: Provider) -> &'static str {
@@ -354,6 +363,20 @@ impl EvidenceItem {
     #[must_use]
     pub fn github_review_comment(id: u64) -> Self {
         Self::github(EvidenceKind::ReviewComment, id)
+    }
+
+    /// `github:issue_comment:<id>`: a comment in a pull request's conversation (GitHub's
+    /// issue comment), as opposed to a comment on its diff. Its kind is
+    /// [`EvidenceKind::ReviewComment`]; GitHub numbers the two separately, hence the own
+    /// prefix.
+    #[must_use]
+    pub fn github_issue_comment(id: u64) -> Self {
+        Self {
+            uid: EvidenceUid(format!("{GITHUB_ISSUE_COMMENT}:{id}")),
+            kind: EvidenceKind::ReviewComment,
+            provider: Provider::GitHub,
+            external_id: id.to_string(),
+        }
     }
 
     /// `github:review_request:<timeline event id>`.

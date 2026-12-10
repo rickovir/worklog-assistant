@@ -1,12 +1,13 @@
 # Database
 
 Worklog Assistant stores everything in one local SQLite file. This document describes
-the schema as implemented (schema version **5**: migrations `0001` to `0005` in
+the schema as implemented (schema version **6**: migrations `0001` to `0006` in
 `crates/worklog-storage/src/migrations.rs`). The v1 DDL below was taken from a live
 database (`sqlite_master`). Design rationale is in ADR-0003 (concurrency), ADR-0004
 (schema), ADR-0005 (tracking semantics), ADR-0008 (evidence model), ADR-0010 (evidence
 storage and migration safety), ADR-0011 (evidence provenance), ADR-0012 (credential
-storage), ADR-0013 (local Git collector) and ADR-0014 (project mapping).
+storage), ADR-0013 (local Git collector), ADR-0014 (project mapping) and ADR-0015 (GitHub
+connector).
 
 ## Location
 
@@ -236,6 +237,18 @@ Migration 0005 keeps the oldest link if a repository was linked to several proje
 through the storage API before (there was no UI for it). Deleting a project cascades to
 its repository links, aliases and manual overrides; evidence is never touched. Which
 project an item belongs to is computed when read (ADR-0014).
+
+## GitHub connector table (migration 0006)
+
+| Table | Kind | Contents |
+|---|---|---|
+| `source_repositories` | Configuration + sync metadata | The repositories chosen for a hosted connection: `source_id` → `evidence_sources` and `remote_repository_id` → `remote_repositories` (both `ON DELETE CASCADE`, primary key on the pair, `WITHOUT ROWID`), `added_at`; last sync `last_sync_at`, `last_ok_at`, `status` (`ok`/`partial`/`failed`), `error_code` (1–64 characters) and actionable `error_detail` (≤ 500), `pull_requests_seen`, `items_recorded`. `CHECK`s: a status exists exactly when a sync happened, and a non-`ok` status has a code. Index on `remote_repository_id`. |
+
+Removing a connection or forgetting a repository removes its rows. An excluded
+repository cannot be chosen. The GitHub cursor lives in `sync_cursors` (scope
+`github:repo:<GitHub repository id>`): the 30-day floor, the newest fully processed
+`updated_at` and a fingerprint of the account, body setting and identities (ADR-0015).
+No token, email or body of another person is stored.
 Deleting an evidence item cascades to its revisions, state, observations, sightings and
 override. `evidence_sources` allows at most one `local_git` row. Exclusion and forgetting
 are described in ADR-0010; source removal (only that source's observations) in ADR-0011.

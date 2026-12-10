@@ -53,6 +53,7 @@ agrees with its kind and provider. They are opaque: nothing parses them back.
 | Pull request | `github:pull_request:<id>` (GitHub's global id, not the number) |
 | Review | `github:review:<id>` |
 | Review comment (GitHub) | `github:review_comment:<id>` |
+| Conversation comment (GitHub) | `github:issue_comment:<id>`, kind `review_comment`; GitHub's issue-comment ids are a separate sequence (added in Stage 6, ADR-0015) |
 | Review request | `github:review_request:<timeline event id>` |
 | Merge request | `gitlab:<instance>:merge_request:<id>` (global id, not the iid) |
 | Note (GitLab comment) | `gitlab:<instance>:note:<id>` |

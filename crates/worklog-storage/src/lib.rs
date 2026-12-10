@@ -16,6 +16,7 @@ mod git_collector;
 mod migrations;
 mod projects;
 mod reporting;
+mod source_repositories;
 mod store;
 
 #[cfg(test)]
@@ -28,6 +29,8 @@ mod git_collector_tests;
 mod migration_tests;
 #[cfg(test)]
 mod project_tests;
+#[cfg(test)]
+mod source_repository_tests;
 
 pub use backup::BackupError;
 pub use connection::{OpenMode, StoreOptions};
@@ -44,4 +47,5 @@ pub use projects::{
     KnownClone, KnownRepository, MappingConflict, ProjectAliasId, ProjectDeletion, ProjectError,
     ProjectEvidenceCounts, StoredProject, StoredProjectAlias,
 };
+pub use source_repositories::{SourceRepository, SourceRepositoryStatus};
 pub use store::SqliteStore;

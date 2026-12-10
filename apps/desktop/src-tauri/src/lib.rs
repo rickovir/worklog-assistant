@@ -7,6 +7,7 @@
 mod commands;
 mod error;
 mod git;
+mod github;
 mod projects;
 mod state;
 
@@ -63,6 +64,14 @@ pub fn run() {
             git::set_git_identity_enabled,
             git::remove_git_identity,
             git::sync_git_now,
+            github::get_github_overview,
+            github::add_github_connection,
+            github::replace_github_token,
+            github::remove_github_connection,
+            github::list_github_repositories,
+            github::set_github_repository_selected,
+            github::check_github_access,
+            github::sync_github_now,
             projects::get_project_overview,
             projects::create_project,
             projects::update_project,
@@ -117,6 +126,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         db_path,
         recovered: Mutex::new(recovered),
         git_sync: Arc::new(Mutex::new(())),
+        github_sync: Arc::new(Mutex::new(())),
     });
     Ok(())
 }

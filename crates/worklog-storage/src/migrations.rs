@@ -447,6 +447,28 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX ix_project_aliases_match ON project_aliases (kind, match_key);
     ",
+    // 0006: repositories a provider connection syncs (ADR-0015). Sync configuration and
+    // per-repository sync status only; evidence, provenance and the v1 tables are not
+    // touched. Removing the connection or forgetting the repository removes the row.
+    "
+    CREATE TABLE source_repositories (
+        source_id            INTEGER NOT NULL REFERENCES evidence_sources (id) ON DELETE CASCADE,
+        remote_repository_id INTEGER NOT NULL REFERENCES remote_repositories (id) ON DELETE CASCADE,
+        added_at             INTEGER NOT NULL,
+        last_sync_at         INTEGER,
+        last_ok_at           INTEGER,
+        status               TEXT CHECK (status IN ('ok', 'partial', 'failed')),
+        error_code           TEXT CHECK (error_code IS NULL OR length(error_code) BETWEEN 1 AND 64),
+        error_detail         TEXT CHECK (error_detail IS NULL OR length(error_detail) <= 500),
+        pull_requests_seen   INTEGER NOT NULL DEFAULT 0 CHECK (pull_requests_seen >= 0),
+        items_recorded       INTEGER NOT NULL DEFAULT 0 CHECK (items_recorded >= 0),
+        CHECK ((status IS NULL) = (last_sync_at IS NULL)),
+        CHECK (status IS NULL OR status = 'ok' OR error_code IS NOT NULL),
+        PRIMARY KEY (source_id, remote_repository_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX ix_source_repositories_repository
+        ON source_repositories (remote_repository_id);
+    ",
 ];
 
 /// Tables created by migration 0001. Migrations 0002 and later never alter them.

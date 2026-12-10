@@ -25,6 +25,8 @@ crates/worklog-core             domain models, config, privacy policy, ports, da
 crates/worklog-credentials      connection tokens in Windows Credential Manager (ADR-0012)
 crates/worklog-evidence         development evidence domain model (ADR-0008), no I/O
 crates/worklog-git              local Git collector: discovery, safe git.exe runner (ADR-0013)
+crates/worklog-github           GitHub REST connector: pull requests, reviews, comments (ADR-0015)
+crates/worklog-http             pinned HTTPS client (ureq, Windows certificate store) (ADR-0009)
 crates/worklog-storage          SQLite (rusqlite): migrations, repositories, concurrency
 crates/worklog-exporter         versioned JSON export contract (v1), atomic file write
 crates/worklog-tracker          session lifecycle, aggregation, recovery (no Tauri/Win32)

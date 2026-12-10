@@ -193,6 +193,82 @@ export interface GitSyncSummary {
   overview: GitOverview;
 }
 
+// ----- GitHub connector (ADR-0015) --------------------------------------------------
+
+export type SyncStatus = "ok" | "partial" | "failed";
+
+export interface GitHubRepository {
+  fullName: string;
+  excluded: boolean;
+  status: SyncStatus | null;
+  errorCode: string | null;
+  errorDetail: string | null;
+  lastSyncAt: Timestamp | null;
+  lastOkAt: Timestamp | null;
+  pullRequestsSeen: number;
+  itemsRecorded: number;
+}
+
+export interface GitHubConnection {
+  sourceId: number;
+  login: string | null;
+  userId: number | null;
+  createdAt: Timestamp;
+  tokenStored: boolean;
+  tokenError: string | null;
+  repositories: GitHubRepository[];
+}
+
+export interface GitHubOverview {
+  connections: GitHubConnection[];
+  localRepositories: string[];
+  storeOwnBodies: boolean;
+}
+
+export interface GitHubTokenResult {
+  login: string;
+  warnings: string[];
+  expires: string | null;
+  overview: GitHubOverview;
+}
+
+export interface VisibleRepositories {
+  repositories: { fullName: string; private: boolean; fork: boolean; selected: boolean }[];
+  complete: boolean;
+}
+
+export interface EndpointCheck {
+  endpoint: string;
+  purpose: string;
+  allowed: boolean;
+  acceptedPermissions: string | null;
+  errorCode: string | null;
+  errorDetail: string | null;
+}
+
+export interface GitHubRepositorySync {
+  fullName: string;
+  status: SyncStatus;
+  errorCode: string | null;
+  errorDetail: string | null;
+  pullRequestsSeen: number;
+  pullRequestsKept: number;
+  itemsRecorded: number;
+  revisionsAdded: number;
+  itemsSkipped: number;
+  markedNotSeen: number;
+}
+
+export interface GitHubSyncSummary {
+  status: SyncStatus;
+  errorCode: string | null;
+  errorDetail: string | null;
+  repositories: GitHubRepositorySync[];
+  requests: number;
+  rateLimitRemaining: number | null;
+  overview: GitHubOverview;
+}
+
 // ----- Projects (ADR-0014) -----------------------------------------------------------
 
 export type AliasKind = "name" | "folder" | "title_keyword";
@@ -291,6 +367,18 @@ export const api = {
     invoke<GitOverview>("set_git_identity_enabled", { email, enabled }),
   removeGitIdentity: (email: string) => invoke<GitOverview>("remove_git_identity", { email }),
   syncGitNow: () => invoke<GitSyncSummary>("sync_git_now"),
+  getGitHubOverview: () => invoke<GitHubOverview>("get_github_overview"),
+  addGitHubConnection: (token: string) => invoke<GitHubTokenResult>("add_github_connection", { token }),
+  replaceGitHubToken: (sourceId: number, token: string) =>
+    invoke<GitHubTokenResult>("replace_github_token", { sourceId, token }),
+  removeGitHubConnection: (sourceId: number) => invoke<GitHubOverview>("remove_github_connection", { sourceId }),
+  listGitHubRepositories: (sourceId: number) =>
+    invoke<VisibleRepositories>("list_github_repositories", { sourceId }),
+  setGitHubRepositorySelected: (sourceId: number, fullName: string, selected: boolean) =>
+    invoke<GitHubOverview>("set_github_repository_selected", { sourceId, fullName, selected }),
+  checkGitHubAccess: (sourceId: number, fullName: string) =>
+    invoke<EndpointCheck[]>("check_github_access", { sourceId, fullName }),
+  syncGitHubNow: (sourceId: number) => invoke<GitHubSyncSummary>("sync_github_now", { sourceId }),
   getProjectOverview: () => invoke<ProjectOverview>("get_project_overview"),
   createProject: (name: string, description: string | null) =>
     invoke<ProjectOverview>("create_project", { name, description }),

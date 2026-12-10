@@ -164,6 +164,10 @@ fn uids_are_deterministic_and_follow_adr_0008() {
             "github:review_comment:9",
         ),
         (
+            EvidenceItem::github_issue_comment(9),
+            "github:issue_comment:9",
+        ),
+        (
             EvidenceItem::github_review_request(10),
             "github:review_request:10",
         ),
@@ -196,6 +200,25 @@ fn uids_are_deterministic_and_follow_adr_0008() {
         EvidenceItem::commit(&sha('a')),
         EvidenceItem::commit(&sha('A'))
     );
+}
+
+#[test]
+fn github_issue_and_review_comments_never_share_a_uid() {
+    let review = EvidenceItem::github_review_comment(9);
+    let issue = EvidenceItem::github_issue_comment(9);
+    assert_ne!(review.uid(), issue.uid());
+    assert_eq!(issue.kind(), EvidenceKind::ReviewComment);
+    assert_eq!(issue.provider(), Provider::GitHub);
+    assert_eq!(issue.external_id(), "9");
+    // Both survive a round trip; an issue-comment uid with another kind does not.
+    for item in [&review, &issue] {
+        let json = serde_json::to_string(item).unwrap();
+        assert_eq!(&serde_json::from_str::<EvidenceItem>(&json).unwrap(), item);
+    }
+    let forged = serde_json::to_string(&issue)
+        .unwrap()
+        .replace("review_comment\"", "review\"");
+    assert!(serde_json::from_str::<EvidenceItem>(&forged).is_err());
 }
 
 #[test]

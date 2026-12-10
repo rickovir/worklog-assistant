@@ -80,6 +80,11 @@ recorded here. The evidence model is in ADR-0008.
   - **Before the GitHub connector is implemented**, each endpoint's required permission is
     verified live with a fine-grained token, using the `X-Accepted-GitHub-Permissions`
     header. Stage 0 checked this against the docs only.
+    - **Stage 6:** each endpoint was checked against GitHub's REST reference again
+      (ADR-0015). The live check needs a real token, which only the user enters, so the
+      app provides **Check access**: it calls every endpoint the sync uses and shows the
+      accepted permission per endpoint. Running it once with a minimal token is the
+      remaining confirmation.
   - A missing permission (403 "Resource not accessible by personal access token") becomes
     an explicit, actionable error naming the permission. It is never treated as empty
     evidence.
@@ -114,6 +119,12 @@ recorded here. The evidence model is in ADR-0008.
     the bypass list, PAC scripts and auto-detect, and misreads per-protocol strings. So
     the app parses the static proxy and its bypass list itself.
   - PAC and auto-detect are not supported; the user sets the proxy explicitly instead.
+- **Stage 6 status:** `worklog-http` implements the pinned client, the platform
+  verifier, HTTPS-only and environment proxies (`HTTPS_PROXY`/`ALL_PROXY`/`HTTP_PROXY`
+  with `NO_PROXY`). **Not yet implemented:** the per-connection proxy, the parsed static
+  Windows proxy and the per-connection extra CA file. They remain required before
+  release. Until then a company proxy must be set through the environment, and a
+  company CA must be in the Windows store.
 - **Verification gaps recorded from Stage 0:**
   - **S2:** a CA installed in the Windows store, rather than supplied as a file, was not
     tested live (skipped by decision). It is to be confirmed on a machine that already

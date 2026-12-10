@@ -20,6 +20,8 @@ pub struct AppState {
     pub recovered: Mutex<Vec<TrackingSession>>,
     /// Held while a Git sync runs, so only one runs at a time.
     pub git_sync: Arc<Mutex<()>>,
+    /// Held while a GitHub sync runs (or a connection is removed), one at a time.
+    pub github_sync: Arc<Mutex<()>>,
 }
 
 impl AppState {
