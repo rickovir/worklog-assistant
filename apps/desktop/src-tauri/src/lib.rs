@@ -8,6 +8,7 @@ mod commands;
 mod error;
 mod git;
 mod github;
+mod gitlab;
 mod projects;
 mod state;
 
@@ -72,6 +73,14 @@ pub fn run() {
             github::set_github_repository_selected,
             github::check_github_access,
             github::sync_github_now,
+            gitlab::get_gitlab_overview,
+            gitlab::add_gitlab_connection,
+            gitlab::replace_gitlab_token,
+            gitlab::remove_gitlab_connection,
+            gitlab::list_gitlab_projects,
+            gitlab::set_gitlab_project_selected,
+            gitlab::check_gitlab_access,
+            gitlab::sync_gitlab_now,
             projects::get_project_overview,
             projects::create_project,
             projects::update_project,
@@ -127,6 +136,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         recovered: Mutex::new(recovered),
         git_sync: Arc::new(Mutex::new(())),
         github_sync: Arc::new(Mutex::new(())),
+        gitlab_sync: Arc::new(Mutex::new(())),
     });
     Ok(())
 }

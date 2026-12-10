@@ -57,7 +57,7 @@ agrees with its kind and provider. They are opaque: nothing parses them back.
 | Review request | `github:review_request:<timeline event id>` |
 | Merge request | `gitlab:<instance>:merge_request:<id>` (global id, not the iid) |
 | Note (GitLab comment) | `gitlab:<instance>:note:<id>` |
-| Approval | `gitlab:<instance>:approval:<mr id>:<user id>:<note id>`, or `…:<approved_at>` when no history is available |
+| Approval | `gitlab:<instance>:approval:<mr id>:<user id>:<note id>`, or `…:<approved_at>` when no history is available (Stage 7: the current approval is keyed by `approved_at` whenever GitLab gives it; earlier ones by note; a note within ten minutes of a stored `approved_at` approval is that approval, ADR-0016) |
 | Unapproval | `gitlab:<instance>:unapproval:<mr id>:<user id>:<note id>` |
 | Window activity | `activity:<activities row id>` |
 

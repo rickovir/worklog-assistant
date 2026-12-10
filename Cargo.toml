@@ -17,6 +17,7 @@ worklog-evidence = { path = "crates/worklog-evidence" }
 worklog-exporter = { path = "crates/worklog-exporter" }
 worklog-git = { path = "crates/worklog-git" }
 worklog-github = { path = "crates/worklog-github" }
+worklog-gitlab = { path = "crates/worklog-gitlab" }
 worklog-http = { path = "crates/worklog-http" }
 worklog-storage = { path = "crates/worklog-storage" }
 worklog-tracker = { path = "crates/worklog-tracker" }

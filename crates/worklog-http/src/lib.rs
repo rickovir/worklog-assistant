@@ -14,6 +14,10 @@
 //! string; bodies and tokens are never logged.
 #![forbid(unsafe_code)]
 
+mod wait;
+
+pub use wait::{SystemWaiter, WaitPolicy, Waiter};
+
 use std::fmt;
 use std::time::Duration;
 

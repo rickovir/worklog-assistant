@@ -8,6 +8,7 @@ import { DateNavigator } from "./components/DateNavigator";
 import { Distribution } from "./components/Distribution";
 import { ExportPanel } from "./components/ExportPanel";
 import { GitHubPanel } from "./components/GitHubPanel";
+import { GitLabPanel } from "./components/GitLabPanel";
 import { GitPanel } from "./components/GitPanel";
 import { Header } from "./components/Header";
 import { Notices } from "./components/Notices";
@@ -134,6 +135,7 @@ export default function App() {
       {privacy && <PrivacyPanel policy={privacy} onChange={updatePrivacy} />}
       <GitPanel onError={setError} />
       <GitHubPanel onError={setError} />
+      <GitLabPanel onError={setError} />
       <ProjectsPanel onError={setError} />
     </main>
   );

@@ -23,7 +23,7 @@ mod error;
 mod sync;
 mod wire;
 
-pub use api::{API_BASE, API_VERSION, GitHubApi, Listing, Page, SystemWaiter, WaitPolicy, Waiter};
+pub use api::{API_BASE, API_VERSION, GitHubApi, Listing, Page, SystemWaiter};
 pub use connect::{
     EndpointCheck, TokenCheck, TokenKind, VisibleRepository, check_access, check_token,
     visible_repositories,
@@ -31,3 +31,4 @@ pub use connect::{
 pub use convert::MAX_PULL_REQUEST_COMMITS;
 pub use error::{GitHubError, describe_permissions};
 pub use sync::{GitHubSyncReport, RepositoryReport, SyncOptions, sync_github};
+pub use worklog_http::{WaitPolicy, Waiter};

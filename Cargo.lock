@@ -4838,6 +4838,7 @@ dependencies = [
  "worklog-exporter",
  "worklog-git",
  "worklog-github",
+ "worklog-gitlab",
  "worklog-http",
  "worklog-storage",
  "worklog-tracker",
@@ -4888,6 +4889,25 @@ dependencies = [
 
 [[package]]
 name = "worklog-github"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "worklog-core",
+ "worklog-credentials",
+ "worklog-evidence",
+ "worklog-http",
+ "worklog-storage",
+]
+
+[[package]]
+name = "worklog-gitlab"
 version = "0.1.0"
 dependencies = [
  "chrono",

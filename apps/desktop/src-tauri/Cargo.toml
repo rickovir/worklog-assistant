@@ -33,6 +33,7 @@ worklog-evidence.workspace = true
 worklog-exporter.workspace = true
 worklog-git.workspace = true
 worklog-github.workspace = true
+worklog-gitlab.workspace = true
 worklog-http.workspace = true
 worklog-storage.workspace = true
 worklog-tracker.workspace = true

@@ -95,6 +95,10 @@ recorded here. The evidence model is in ADR-0008.
     token has `api` or any write scope.
   - The app never reuses another tool's token. Stage 0 found that this machine's `glab`
     token has write scopes (`api`, `write_repository`, `write_registry`).
+  - **Stage 7:** a token whose listed scopes have neither `read_api` nor `api` is refused
+    when added; a 403 `insufficient_scope` names `read_api`. Endpoints were checked
+    against the GitLab REST documentation; **Check access** is the live confirmation
+    with your own token (ADR-0016).
 
 ### HTTP client, TLS and proxies
 
@@ -151,9 +155,12 @@ recorded here. The evidence model is in ADR-0008.
     become an approval item, because every stored item has an occurrence time
     (ADR-0008). Stage 7 decides how it is shown, without inventing a time.
   - `approved_by_ids[]` (or `approved_by_usernames[]`) is probed at runtime and switched
-    off for that instance if rejected or ignored.
+    off for that instance if rejected or ignored. **Stage 7:** not used; approvals are
+    read per merge request instead (ADR-0016).
   - Approval history from system notes is used only after its wording has been checked
-    against the instance.
+    against the instance. **Stage 7:** confirmed per instance when an approver in the
+    approval state has a matching note (ADR-0016). Approvals with neither are counted
+    and reported as "without time", never stored.
   - A missing field is recorded as unavailable, never guessed.
 - The base URL is set per GitLab connection, must be `https`, and nothing defaults to
   `gitlab.com`.

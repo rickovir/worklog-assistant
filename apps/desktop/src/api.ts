@@ -269,6 +269,86 @@ export interface GitHubSyncSummary {
   overview: GitHubOverview;
 }
 
+// ----- GitLab Self-Managed connector (ADR-0016) -------------------------------------
+
+export interface GitLabProject {
+  path: string;
+  excluded: boolean;
+  status: SyncStatus | null;
+  errorCode: string | null;
+  errorDetail: string | null;
+  lastSyncAt: string | null;
+  mergeRequestsSeen: number;
+  itemsRecorded: number;
+}
+
+export interface GitLabConnection {
+  sourceId: number;
+  instance: string;
+  baseUrl: string | null;
+  username: string | null;
+  userId: number | null;
+  createdAt: string;
+  tokenStored: boolean;
+  tokenError: string | null;
+  projects: GitLabProject[];
+  localProjects: string[];
+}
+
+export interface GitLabOverview {
+  connections: GitLabConnection[];
+  storeOwnBodies: boolean;
+}
+
+export interface GitLabTokenResult {
+  username: string;
+  warnings: string[];
+  scopes: string[] | null;
+  expires: string | null;
+  version: string | null;
+  overview: GitLabOverview;
+}
+
+export interface VisibleGitLabProjects {
+  projects: { path: string; archived: boolean; selected: boolean }[];
+  complete: boolean;
+}
+
+export interface GitLabEndpointCheck {
+  endpoint: string;
+  purpose: string;
+  allowed: boolean;
+  errorCode: string | null;
+  errorDetail: string | null;
+}
+
+export interface GitLabProjectSync {
+  path: string;
+  status: SyncStatus;
+  errorCode: string | null;
+  errorDetail: string | null;
+  mergeRequestsSeen: number;
+  mergeRequestsKept: number;
+  itemsRecorded: number;
+  revisionsAdded: number;
+  itemsSkipped: number;
+  markedNotSeen: number;
+  approvalsWithoutTime: number;
+  approvalsUnavailable: number;
+}
+
+export interface GitLabSyncSummary {
+  status: SyncStatus;
+  errorCode: string | null;
+  errorDetail: string | null;
+  projects: GitLabProjectSync[];
+  requests: number;
+  rateLimitRemaining: number | null;
+  gitlabVersion: string | null;
+  approvalHistory: boolean;
+  overview: GitLabOverview;
+}
+
 // ----- Projects (ADR-0014) -----------------------------------------------------------
 
 export type AliasKind = "name" | "folder" | "title_keyword";
@@ -379,6 +459,18 @@ export const api = {
   checkGitHubAccess: (sourceId: number, fullName: string) =>
     invoke<EndpointCheck[]>("check_github_access", { sourceId, fullName }),
   syncGitHubNow: (sourceId: number) => invoke<GitHubSyncSummary>("sync_github_now", { sourceId }),
+  getGitLabOverview: () => invoke<GitLabOverview>("get_gitlab_overview"),
+  addGitLabConnection: (baseUrl: string, token: string) =>
+    invoke<GitLabTokenResult>("add_gitlab_connection", { baseUrl, token }),
+  replaceGitLabToken: (sourceId: number, token: string) =>
+    invoke<GitLabTokenResult>("replace_gitlab_token", { sourceId, token }),
+  removeGitLabConnection: (sourceId: number) => invoke<GitLabOverview>("remove_gitlab_connection", { sourceId }),
+  listGitLabProjects: (sourceId: number) => invoke<VisibleGitLabProjects>("list_gitlab_projects", { sourceId }),
+  setGitLabProjectSelected: (sourceId: number, path: string, selected: boolean) =>
+    invoke<GitLabOverview>("set_gitlab_project_selected", { sourceId, path, selected }),
+  checkGitLabAccess: (sourceId: number, path: string) =>
+    invoke<GitLabEndpointCheck[]>("check_gitlab_access", { sourceId, path }),
+  syncGitLabNow: (sourceId: number) => invoke<GitLabSyncSummary>("sync_gitlab_now", { sourceId }),
   getProjectOverview: () => invoke<ProjectOverview>("get_project_overview"),
   createProject: (name: string, description: string | null) =>
     invoke<ProjectOverview>("create_project", { name, description }),

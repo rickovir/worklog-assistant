@@ -21,6 +21,7 @@ crates/worklog-credentials      connection tokens in Windows Credential Manager 
 crates/worklog-evidence         development evidence domain model (ADR-0008), no I/O
 crates/worklog-git              local Git collector: discovery, safe git.exe runner (ADR-0013)
 crates/worklog-github           GitHub REST connector: pull requests, reviews, comments (ADR-0015)
+crates/worklog-gitlab           GitLab Self-Managed REST connector: merge requests, notes, approvals (ADR-0016)
 crates/worklog-http             pinned HTTPS client (ureq, Windows certificate store) (ADR-0009)
 crates/worklog-storage          rusqlite connections, migrations, repositories
 crates/worklog-tracker          session lifecycle, polling loop, aggregation, recovery
@@ -34,8 +35,9 @@ Dependency rules:
 - `evidence`, `tracker`, and `windows-monitor` depend only on `core`; `credentials`
   depends on no workspace crate; `storage` depends on `core`, `evidence` (ADR-0010) and
   `credentials` (ADR-0012); `git` depends on `core`, `evidence` and `storage`
-  (ADR-0013); `http` depends only on `credentials` (ADR-0009); `github` depends on
-  `core`, `credentials`, `evidence`, `http` and `storage` (ADR-0015).
+  (ADR-0013); `http` depends only on `credentials` (ADR-0009); `github` and `gitlab`
+  depend on `core`, `credentials`, `evidence`, `http` and `storage` (ADR-0015,
+  ADR-0016).
 - `tracker` talks to the OS and the database only through traits defined in `core`
   (`Clock`, `ForegroundSource`, `IdleSource`, `ActivityStore`), so it is testable with
   fakes and has no Tauri or Win32 dependency.

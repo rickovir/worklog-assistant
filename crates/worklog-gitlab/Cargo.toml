@@ -1,0 +1,28 @@
+[package]
+name = "worklog-gitlab"
+description = "GitLab Self-Managed connector: merge requests, notes, approvals and reviewer requests over the REST API (ADR-0016)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+worklog-core.workspace = true
+worklog-credentials.workspace = true
+worklog-evidence.workspace = true
+worklog-http.workspace = true
+worklog-storage.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

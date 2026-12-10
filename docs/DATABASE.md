@@ -249,6 +249,14 @@ repository cannot be chosen. The GitHub cursor lives in `sync_cursors` (scope
 `github:repo:<GitHub repository id>`): the 30-day floor, the newest fully processed
 `updated_at` and a fingerprint of the account, body setting and identities (ADR-0015).
 No token, email or body of another person is stored.
+
+The GitLab connector (ADR-0016) adds no tables. Chosen projects use
+`source_repositories` (`pull_requests_seen` counts merge requests). Its cursors live in
+`sync_cursors`: scope `gitlab:project:<GitLab project id>` (same shape as GitHub's, the
+fingerprint also covering the instance's approval capabilities) and scope
+`gitlab:instance` (the reported version, whether `approved_at` is returned, and whether
+the approval system-note wording was confirmed). These are bookkeeping, never evidence.
+
 Deleting an evidence item cascades to its revisions, state, observations, sightings and
 override. `evidence_sources` allows at most one `local_git` row. Exclusion and forgetting
 are described in ADR-0010; source removal (only that source's observations) in ADR-0011.
