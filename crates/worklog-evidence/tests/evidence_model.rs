@@ -2,15 +2,16 @@
 
 use chrono::{DateTime, TimeZone, Utc};
 use worklog_evidence::{
-    Actor, ApprovalAttributes, ApprovalSource, AssociationBasis, Authorship, COMMON_FIELD_CLASSES,
-    ChangeRequestAttributes, ChangeRequestCommit, ChangeRequestState, CommitAttributes,
-    CommitFacts, CommitSha, Committer, Email, EmailIdentity, EvidenceAttributes, EvidenceError,
-    EvidenceItem, EvidenceKind, EvidenceRevision, EvidenceSyncState, EvidenceUrl, FileChange,
-    GitLabApprovalKey, GitLabInstance, IdentitySet, IdentitySource, LocalCloneId, OtherPerson,
-    PrivacyClass, ProjectId, ProjectMap, ProjectResolution, Provider, RemoteRepositoryKey,
-    RepositoryRef, RequestedReviewer, RetentionSettings, ReviewAttributes, ReviewCommentAttributes,
-    ReviewRequestAction, ReviewRequestAttributes, RevisionDraft, RevisionOutcome, SubmittedReview,
-    SubmittedReviewState, SyncRunId, UpstreamStatus,
+    Actor, AliasIndex, AliasKind, AliasMatch, ApprovalAttributes, ApprovalSource, AssociationBasis,
+    Authorship, COMMON_FIELD_CLASSES, ChangeRequestAttributes, ChangeRequestCommit,
+    ChangeRequestState, CommitAttributes, CommitFacts, CommitSha, Committer, Email, EmailIdentity,
+    EvidenceAttributes, EvidenceError, EvidenceItem, EvidenceKind, EvidenceRevision,
+    EvidenceSyncState, EvidenceUrl, FileChange, GitLabApprovalKey, GitLabInstance, IdentitySet,
+    IdentitySource, LocalCloneId, OtherPerson, PrivacyClass, ProjectAlias, ProjectId, ProjectMap,
+    ProjectResolution, Provider, RemoteRepositoryKey, RepositoryRef, RequestedReviewer,
+    RetentionSettings, ReviewAttributes, ReviewCommentAttributes, ReviewRequestAction,
+    ReviewRequestAttributes, RevisionDraft, RevisionOutcome, SubmittedReview, SubmittedReviewState,
+    SyncRunId, UpstreamStatus,
 };
 
 fn at(hour: u32, minute: u32) -> DateTime<Utc> {
@@ -757,6 +758,146 @@ fn manual_override_wins_and_ambiguity_is_kept() {
     assert!(matches!(
         map.resolve(&commit, &sightings),
         ProjectResolution::Resolved(a) if a.project == ProjectId(3) && a.basis == AssociationBasis::ManualOverride
+    ));
+}
+
+fn alias(kind: AliasKind, value: &str) -> ProjectAlias {
+    ProjectAlias::new(kind, value).expect("valid alias")
+}
+
+#[test]
+fn aliases_are_validated_and_normalised() {
+    assert_eq!(alias(AliasKind::Name, "  Acme API ").key(), "acme api");
+    assert_eq!(alias(AliasKind::Name, "acme-api").key(), "acme api");
+    assert_eq!(alias(AliasKind::Name, "ACME_API").value(), "ACME_API");
+    assert_eq!(alias(AliasKind::Folder, "Ácme.Web").key(), "ácme.web");
+    assert_eq!(alias(AliasKind::TitleKeyword, "Billing").key(), "billing");
+    for (kind, value) in [
+        (AliasKind::Name, "   "),
+        (AliasKind::Name, "--"),
+        (AliasKind::Folder, r"C:\work\acme"),
+        (AliasKind::Folder, "work/acme"),
+        (AliasKind::Folder, ".."),
+        (AliasKind::TitleKeyword, "ui"),
+        (AliasKind::TitleKeyword, "a b"),
+    ] {
+        assert!(
+            matches!(
+                ProjectAlias::new(kind, value),
+                Err(EvidenceError::InvalidAlias { .. })
+            ),
+            "{kind} {value:?} must be rejected"
+        );
+    }
+    assert!(ProjectAlias::new(AliasKind::Name, &"x".repeat(101)).is_err());
+    assert_eq!(
+        "title_keyword".parse::<AliasKind>(),
+        Ok(AliasKind::TitleKeyword)
+    );
+}
+
+#[test]
+fn alias_matching_is_exact_per_kind_and_ambiguity_is_not_decided() {
+    let mut index = AliasIndex::default();
+    index.add(ProjectId(1), alias(AliasKind::Name, "Acme API"));
+    index.add(ProjectId(1), alias(AliasKind::Folder, "acme"));
+    index.add(ProjectId(1), alias(AliasKind::TitleKeyword, "acme billing"));
+    index.add(ProjectId(2), alias(AliasKind::Folder, "web"));
+    index.add(ProjectId(3), alias(AliasKind::TitleKeyword, "billing"));
+
+    // Names: the whole name, word for word.
+    assert_eq!(
+        index.match_name("acme_api"),
+        AliasMatch::One {
+            project: ProjectId(1),
+            alias: "Acme API".to_owned()
+        }
+    );
+    assert_eq!(index.match_name("acme-api-v2"), AliasMatch::None);
+    // A folder alias is not a name alias.
+    assert_eq!(index.match_name("web"), AliasMatch::None);
+
+    // Folders: any folder of the path, ignoring case; never part of a folder name.
+    assert!(matches!(
+        index.match_folders(&[r"C:\Work\ACME\api".to_owned()]),
+        AliasMatch::One {
+            project: ProjectId(1),
+            ..
+        }
+    ));
+    assert_eq!(
+        index.match_folders(&[r"C:\Work\acme-tools".to_owned()]),
+        AliasMatch::None
+    );
+    assert_eq!(
+        index.match_folders(&[r"\\?\C:\work\acme\web".to_owned()]),
+        AliasMatch::Ambiguous([ProjectId(1), ProjectId(2)].into())
+    );
+
+    // Titles: the keyword as a phrase of whole words.
+    assert_eq!(
+        index.match_title("ACME-Billing – invoice.rs – Visual Studio Code"),
+        AliasMatch::Ambiguous([ProjectId(1), ProjectId(3)].into())
+    );
+    assert!(matches!(
+        index.match_title("billing report.xlsx - Excel"),
+        AliasMatch::One {
+            project: ProjectId(3),
+            ..
+        }
+    ));
+    assert_eq!(index.match_title("Rebilling notes"), AliasMatch::None);
+}
+
+#[test]
+fn folder_aliases_resolve_commits_only_when_no_repository_is_linked() {
+    let upstream = RepositoryRef::Remote(repo("https://github.com/upstream/app"));
+    let unlinked = RepositoryRef::Remote(repo("https://example.com/me/tools"));
+    let mut map = ProjectMap::default();
+    map.link_repository(ProjectId(1), upstream.clone());
+    map.add_alias(ProjectId(2), alias(AliasKind::Folder, "tools"));
+    map.add_alias(ProjectId(3), alias(AliasKind::Folder, "work"));
+    let commit = commit_revision(None);
+    let tools = [r"C:\src\tools".to_owned()];
+
+    // A linked repository wins over a matching folder alias.
+    assert!(matches!(
+        map.resolve_with_folders(&commit, std::slice::from_ref(&upstream), &tools),
+        ProjectResolution::Resolved(a) if a.project == ProjectId(1)
+    ));
+    // No linked repository: exactly one folder alias resolves it.
+    assert!(matches!(
+        map.resolve_with_folders(&commit, std::slice::from_ref(&unlinked), &tools),
+        ProjectResolution::Resolved(a)
+            if a.project == ProjectId(2) && a.basis == AssociationBasis::FolderAlias("tools".to_owned())
+    ));
+    // Folder aliases of two projects match: ambiguous, nothing chosen.
+    assert_eq!(
+        map.resolve_with_folders(
+            &commit,
+            std::slice::from_ref(&unlinked),
+            &[r"D:\work\tools".to_owned()]
+        ),
+        ProjectResolution::Ambiguous([ProjectId(2), ProjectId(3)].into())
+    );
+    // Without folders (or through `resolve`), aliases play no part.
+    assert_eq!(
+        map.resolve(&commit, &[unlinked]),
+        ProjectResolution::Unresolved
+    );
+    // Only commits are resolved through folders.
+    let pull_request = pull_request_revision("x");
+    let mut no_links = ProjectMap::default();
+    no_links.add_alias(ProjectId(2), alias(AliasKind::Folder, "tools"));
+    assert_eq!(
+        no_links.resolve_with_folders(&pull_request, &[], &tools),
+        ProjectResolution::Unresolved
+    );
+    // A manual override still wins.
+    map.set_override(commit.item().uid().clone(), ProjectId(9));
+    assert!(matches!(
+        map.resolve_with_folders(&commit, &[], &[r"D:\work\tools".to_owned()]),
+        ProjectResolution::Resolved(a) if a.project == ProjectId(9)
     ));
 }
 

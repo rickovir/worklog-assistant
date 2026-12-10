@@ -1,12 +1,12 @@
 # Database
 
 Worklog Assistant stores everything in one local SQLite file. This document describes
-the schema as implemented (schema version **4**: migrations `0001` to `0004` in
+the schema as implemented (schema version **5**: migrations `0001` to `0005` in
 `crates/worklog-storage/src/migrations.rs`). The v1 DDL below was taken from a live
 database (`sqlite_master`). Design rationale is in ADR-0003 (concurrency), ADR-0004
 (schema), ADR-0005 (tracking semantics), ADR-0008 (evidence model), ADR-0010 (evidence
 storage and migration safety), ADR-0011 (evidence provenance), ADR-0012 (credential
-storage) and ADR-0013 (local Git collector).
+storage), ADR-0013 (local Git collector) and ADR-0014 (project mapping).
 
 ## Location
 
@@ -62,6 +62,8 @@ any leftover `-wal`/`-shm`. See ADR-0010.
 | 1 | `0001` | Tracking: sessions, activities, idle periods, privacy rules, settings |
 | 2 | `0002` | Development evidence (tables below); v1 tables untouched |
 | 3 | `0003` | Evidence provenance: observation tables; `evidence_revisions` rebuilt without `source_id`; one local Git source (ADR-0011) |
+| 4 | `0004` | Local Git collector configuration and repository status (ADR-0013); no existing table altered |
+| 5 | `0005` | Project mapping (ADR-0014): `projects` gains `description`, `archived_at`, `updated_at`; one project per repository; `project_aliases`. Interpretation tables only |
 
 ## Tables
 
@@ -198,8 +200,8 @@ secret, a token or a credential-bearing URL.
 | `remote_repositories` | Configuration | Repository identity `host`, `port` (`NULL` = default), `path`, all normalised; unique on `(host, ifnull(port, 0), path)`. Optional provider facts (`provider`, `instance`, `provider_repo_id`, `fork_parent_id`). `excluded` flag. |
 | `local_clones` | Configuration | A worktree: `worktree_key` (normalised path, unique), path, Git dir, `root_commits` (JSON array, a hint only), `excluded` flag. |
 | `clone_remotes` | Configuration | Remote name → remote repository, per clone. |
-| `projects` | Interpretation | Name (unique, case-insensitive). |
-| `project_repositories` | Interpretation | Project → a remote repository or a local-only clone (exactly one). |
+| `projects` | Interpretation | Name (unique, case-insensitive; the app also folds non-ASCII case). *0005:* `description` (optional, ≤ 2000 characters), `archived_at` (`NULL` while active), `updated_at`. |
+| `project_repositories` | Interpretation | Project → a remote repository or a local-only clone (exactly one). *0005:* a repository belongs to at most one project (partial unique indexes on `remote_repository_id` and on `local_clone_id`). |
 | `evidence_project_overrides` | Interpretation | Your manual assignment of one item to a project; wins over repository links. |
 | `evidence_items` | Source evidence | Stable identity: `uid` (unique), `kind`, `provider`, `external_id`. **Insert-only** (trigger). |
 | `evidence_revisions` | Source evidence | One row per distinct content of an item, shared by every source that observed it: `data` (the domain revision as JSON, re-validated with its SHA-256 `content_hash` on read) and query copies (`occurred_at`, `remote_repository_id`, `change_request_uid`, `actor_is_self`, `privacy_class`). Unique `(evidence_id, content_hash)`. **Insert-only** (trigger). |
@@ -223,6 +225,17 @@ secret, a token or a credential-bearing URL.
 The local Git cursor lives in `sync_cursors` (scope `clone:<worktree key>`): the tips
 collected, the clone's row id and a fingerprint of the enabled identities and body
 setting (ADR-0013).
+
+## Project mapping tables (migration 0005)
+
+| Table | Kind | Contents |
+|---|---|---|
+| `project_aliases` | Interpretation | An alias you gave a project: `kind` (`name`, `folder`, `title_keyword`), `value` as entered (≤ 100 characters), `match_key` (normalised), unique per `(project_id, kind, match_key)`. The same alias on two projects is allowed and then never decides between them. |
+
+Migration 0005 keeps the oldest link if a repository was linked to several projects
+through the storage API before (there was no UI for it). Deleting a project cascades to
+its repository links, aliases and manual overrides; evidence is never touched. Which
+project an item belongs to is computed when read (ADR-0014).
 Deleting an evidence item cascades to its revisions, state, observations, sightings and
 override. `evidence_sources` allows at most one `local_git` row. Exclusion and forgetting
 are described in ADR-0010; source removal (only that source's observations) in ADR-0011.

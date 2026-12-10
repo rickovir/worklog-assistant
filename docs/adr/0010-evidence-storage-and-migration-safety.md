@@ -59,7 +59,7 @@ refused.
 |---|---|---|
 | Source evidence | `evidence_items`, `evidence_revisions` | Insert-only; `BEFORE UPDATE` triggers raise. Only purges delete. |
 | Sync metadata | `evidence_state`, `sync_runs`, `sync_cursors`, `clone_sightings` | Mutable; never part of a revision or its hash. |
-| Interpretation | `projects`, `project_repositories`, `evidence_project_overrides` | Never touches evidence; resolved when read. |
+| Interpretation | `projects`, `project_repositories`, `project_aliases` (0005), `evidence_project_overrides` | Never touches evidence; resolved when read. |
 | Configuration | `evidence_sources`, `remote_repositories`, `local_clones`, `clone_remotes` | Mutable; holds credential *names*, never secrets. |
 
 ### Revisions and deduplication
@@ -110,7 +110,7 @@ remote excludes the clone.
 - Project exclusion, age-based retention and body expiry (`RetentionSettings`): the
   schema allows them (purges are plain deletes); the operations come with the UI stage.
 - `identities`, `project_aliases` and an `evidence_links` table, listed in the Stage 2
-  proposal, are not created. Links live inside revision data, and
+  proposal, are not created (*`project_aliases` was added by migration 0005, ADR-0014*). Links live inside revision data, and
   `evidence_revisions.change_request_uid` indexes the one link queries need. Any of them
   can come later as migration 0003.
 - No collectors, connectors, credentials, HTTP, scheduling or UI.

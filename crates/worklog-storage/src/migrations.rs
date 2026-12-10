@@ -412,6 +412,41 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     ) WITHOUT ROWID;
     CREATE INDEX ix_git_repositories_clone ON git_repositories (clone_id);
     ",
+    // 0005: project mapping (ADR-0014). Interpretation tables only: `projects` gains a
+    // description and an archive flag, a repository belongs to at most one project, and
+    // explicit aliases are added. Evidence and the v1 tables are not touched.
+    "
+    ALTER TABLE projects ADD COLUMN description TEXT
+        CHECK (description IS NULL OR length(trim(description)) BETWEEN 1 AND 2000);
+    ALTER TABLE projects ADD COLUMN archived_at INTEGER;
+    ALTER TABLE projects ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+    UPDATE projects SET updated_at = created_at;
+
+    -- One project per repository. Links could only be made through the storage API
+    -- before this version (there was no UI); should a repository have several, the
+    -- oldest link is kept.
+    DELETE FROM project_repositories
+    WHERE id NOT IN (SELECT min(id) FROM project_repositories
+                     GROUP BY remote_repository_id, local_clone_id);
+    CREATE UNIQUE INDEX ux_project_repositories_one_project_remote
+        ON project_repositories (remote_repository_id) WHERE remote_repository_id IS NOT NULL;
+    CREATE UNIQUE INDEX ux_project_repositories_one_project_clone
+        ON project_repositories (local_clone_id) WHERE local_clone_id IS NOT NULL;
+    CREATE INDEX ix_project_repositories_project ON project_repositories (project_id);
+
+    -- Explicit aliases you give a project. The same alias may belong to two projects;
+    -- matching then stays ambiguous.
+    CREATE TABLE project_aliases (
+        id         INTEGER PRIMARY KEY,
+        project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+        kind       TEXT    NOT NULL CHECK (kind IN ('name', 'folder', 'title_keyword')),
+        value      TEXT    NOT NULL CHECK (length(trim(value)) BETWEEN 1 AND 100),
+        match_key  TEXT    NOT NULL CHECK (length(match_key) > 0),
+        created_at INTEGER NOT NULL,
+        UNIQUE (project_id, kind, match_key)
+    );
+    CREATE INDEX ix_project_aliases_match ON project_aliases (kind, match_key);
+    ",
 ];
 
 /// Tables created by migration 0001. Migrations 0002 and later never alter them.

@@ -16,6 +16,7 @@ use worklog_evidence::{
 };
 
 use crate::evidence::{EvidenceSourceId, NewEvidenceSource, PurgeSummary, RecordOutcome};
+use crate::projects::ProjectError;
 use crate::store::SqliteStore;
 
 use worklog_credentials::{CredentialName, CredentialProvider, MemoryCredentialStore};
@@ -24,17 +25,17 @@ fn cred(provider: CredentialProvider, id: &str) -> CredentialName {
     CredentialName::new(provider, id).unwrap()
 }
 
-fn at(hour: u32, minute: u32) -> DateTime<Utc> {
+pub(crate) fn at(hour: u32, minute: u32) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 12, 8, hour, minute, 0)
         .single()
         .unwrap()
 }
 
-fn sha(c: char) -> CommitSha {
+pub(crate) fn sha(c: char) -> CommitSha {
     CommitSha::parse(&c.to_string().repeat(40)).unwrap()
 }
 
-fn key(url: &str) -> RemoteRepositoryKey {
+pub(crate) fn key(url: &str) -> RemoteRepositoryKey {
     RemoteRepositoryKey::from_remote_url(url).unwrap()
 }
 
@@ -49,7 +50,7 @@ fn account() -> ProviderAccount {
     }
 }
 
-fn identities() -> IdentitySet {
+pub(crate) fn identities() -> IdentitySet {
     IdentitySet::new(vec![EmailIdentity {
         email: Email::parse("me@example.com").unwrap(),
         source: IdentitySource::GlobalGitConfig,
@@ -57,7 +58,7 @@ fn identities() -> IdentitySet {
     }])
 }
 
-const UPSTREAM: &str = "https://github.com/upstream/app";
+pub(crate) const UPSTREAM: &str = "https://github.com/upstream/app";
 
 pub(crate) fn pull_request(id: u64, title: &str) -> EvidenceRevision {
     EvidenceRevision::new(
@@ -92,7 +93,7 @@ pub(crate) fn pull_request(id: u64, title: &str) -> EvidenceRevision {
     .unwrap()
 }
 
-fn commit(c: char, minute: u32) -> EvidenceRevision {
+pub(crate) fn commit(c: char, minute: u32) -> EvidenceRevision {
     let facts = CommitFacts {
         author_email: "me@example.com".to_owned(),
         author_name: "Me".to_owned(),
@@ -120,7 +121,7 @@ fn commit(c: char, minute: u32) -> EvidenceRevision {
     .unwrap()
 }
 
-fn clone_with(path: &str, remotes: &[(&str, &str)]) -> LocalClone {
+pub(crate) fn clone_with(path: &str, remotes: &[(&str, &str)]) -> LocalClone {
     let remotes: BTreeMap<String, RemoteRepositoryKey> = remotes
         .iter()
         .map(|(name, url)| ((*name).to_owned(), key(url)))
@@ -128,7 +129,7 @@ fn clone_with(path: &str, remotes: &[(&str, &str)]) -> LocalClone {
     LocalClone::new(path, &format!("{path}\\.git"), BTreeSet::new(), remotes).unwrap()
 }
 
-fn sighting(c: char, clone: &LocalClone) -> CloneSighting {
+pub(crate) fn sighting(c: char, clone: &LocalClone) -> CloneSighting {
     CloneSighting {
         commit: sha(c),
         clone: clone.id().clone(),
@@ -137,15 +138,15 @@ fn sighting(c: char, clone: &LocalClone) -> CloneSighting {
     }
 }
 
-struct Fixture {
-    store: SqliteStore,
-    github: EvidenceSourceId,
-    git: EvidenceSourceId,
-    github_run: SyncRunId,
-    git_run: SyncRunId,
+pub(crate) struct Fixture {
+    pub(crate) store: SqliteStore,
+    pub(crate) github: EvidenceSourceId,
+    pub(crate) git: EvidenceSourceId,
+    pub(crate) github_run: SyncRunId,
+    pub(crate) git_run: SyncRunId,
 }
 
-fn fixture() -> Fixture {
+pub(crate) fn fixture() -> Fixture {
     let mut store = SqliteStore::open_in_memory().unwrap();
     let github = store
         .add_evidence_source(
@@ -167,11 +168,15 @@ fn fixture() -> Fixture {
     }
 }
 
-fn count(store: &SqliteStore, sql: &str) -> i64 {
+pub(crate) fn count(store: &SqliteStore, sql: &str) -> i64 {
     store.conn.query_row(sql, [], |row| row.get(0)).unwrap()
 }
 
-fn record(f: &mut Fixture, revision: &EvidenceRevision, when: DateTime<Utc>) -> RecordOutcome {
+pub(crate) fn record(
+    f: &mut Fixture,
+    revision: &EvidenceRevision,
+    when: DateTime<Utc>,
+) -> RecordOutcome {
     f.store
         .record_evidence(f.github, f.github_run, revision, when)
         .unwrap()
@@ -1322,15 +1327,11 @@ fn manual_assignment_overrides_repository_links_and_ambiguity_stays_unresolved()
         }))
     );
 
-    f.store
-        .link_project_repository(client, &repo, at(8, 0))
-        .unwrap();
-    assert_eq!(
-        f.store.resolve_project(uid).unwrap(),
-        Some(ProjectResolution::Ambiguous(
-            [app, client].into_iter().collect()
-        ))
-    );
+    // A repository belongs to one project (ADR-0014): a second project is refused.
+    assert!(matches!(
+        f.store.link_project_repository(client, &repo, at(8, 0)),
+        Err(ProjectError::RepositoryAssigned { project }) if project == "App"
+    ));
 
     f.store.set_project_override(uid, client, at(9, 0)).unwrap();
     let manual = Some(ProjectResolution::Resolved(ProjectAssociation {
@@ -1346,10 +1347,7 @@ fn manual_assignment_overrides_repository_links_and_ambiguity_stays_unresolved()
     );
 
     f.store.clear_project_override(uid).unwrap();
-    assert!(matches!(
-        f.store.resolve_project(uid).unwrap(),
-        Some(ProjectResolution::Ambiguous(_))
-    ));
+    // Unlinking from a project it is not in changes nothing.
     f.store.unlink_project_repository(client, &repo).unwrap();
     assert!(matches!(
         f.store.resolve_project(uid).unwrap(),
@@ -1421,7 +1419,7 @@ fn commits_resolve_through_the_clones_they_were_seen_in() {
             &RepositoryRef::LocalOnly(LocalCloneId::from_worktree_path("Z:\\none").unwrap()),
             at(8, 0)
         ),
-        Err(StoreError::NotFound { .. })
+        Err(ProjectError::RepositoryNotFound)
     ));
 }
 

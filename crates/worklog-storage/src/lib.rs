@@ -14,6 +14,7 @@ mod convert;
 mod evidence;
 mod git_collector;
 mod migrations;
+mod projects;
 mod reporting;
 mod store;
 
@@ -25,6 +26,8 @@ mod evidence_tests;
 mod git_collector_tests;
 #[cfg(test)]
 mod migration_tests;
+#[cfg(test)]
+mod project_tests;
 
 pub use backup::BackupError;
 pub use connection::{OpenMode, StoreOptions};
@@ -37,4 +40,8 @@ pub use git_collector::{
     ConfiguredPath, GitRepositoryState, GitRepositoryStatus, HeadState, StoredGitIdentity,
 };
 pub use migrations::{SCHEMA_VERSION, V1_TABLES};
+pub use projects::{
+    KnownClone, KnownRepository, MappingConflict, ProjectAliasId, ProjectDeletion, ProjectError,
+    ProjectEvidenceCounts, StoredProject, StoredProjectAlias,
+};
 pub use store::SqliteStore;

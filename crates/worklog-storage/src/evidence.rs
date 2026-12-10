@@ -5,7 +5,8 @@
 //! - **Operational sync metadata** (`evidence_state`, `evidence_observations`,
 //!   `revision_observations`, `sync_runs`, `sync_cursors`,
 //!   `clone_sightings`) is mutable and never part of a revision.
-//! - **Interpretations** (project links and overrides) never touch source evidence.
+//! - **Interpretations** (projects, links, aliases and overrides) live in `projects.rs`
+//!   and never touch source evidence.
 
 use std::collections::BTreeSet;
 
@@ -16,8 +17,8 @@ use worklog_credentials::{CredentialName, CredentialProvider};
 use worklog_evidence::{
     CloneSighting, CommitSha, ContentHash, EvidenceKind, EvidenceRevision, EvidenceSyncState,
     EvidenceUid, GitLabInstance, HostedProvider, HostedRepository, LocalClone, LocalCloneId,
-    ProjectId, ProjectMap, ProjectResolution, Provider, ProviderAccount, RemoteRepository,
-    RemoteRepositoryKey, RepositoryRef, RevisionOutcome, SyncRunId, SyncRunStatus, UpstreamStatus,
+    Provider, ProviderAccount, RemoteRepository, RemoteRepositoryKey, RepositoryRef,
+    RevisionOutcome, SyncRunId, SyncRunStatus, UpstreamStatus,
 };
 
 use crate::connection::{map_err, write};
@@ -238,7 +239,7 @@ fn key_where() -> &'static str {
     "host = ?1 AND ifnull(port, 0) = ifnull(?2, 0) AND path = ?3"
 }
 
-fn find_remote(
+pub(crate) fn find_remote(
     conn: &Connection,
     key: &RemoteRepositoryKey,
 ) -> Result<Option<(i64, bool)>, StoreError> {
@@ -255,7 +256,7 @@ fn find_remote(
 }
 
 /// Returns the row id and excluded flag of a remote repository, inserting it if new.
-fn ensure_remote(
+pub(crate) fn ensure_remote(
     tx: &Transaction<'_>,
     key: &RemoteRepositoryKey,
     at: DateTime<Utc>,
@@ -272,7 +273,7 @@ fn ensure_remote(
     Ok((tx.last_insert_rowid(), false))
 }
 
-fn key_from_row(row: &Row<'_>, start: usize) -> rusqlite::Result<RemoteRepositoryKey> {
+pub(crate) fn key_from_row(row: &Row<'_>, start: usize) -> rusqlite::Result<RemoteRepositoryKey> {
     let host: String = row.get(start)?;
     let port: Option<u16> = row.get(start + 1)?;
     let path: String = row.get(start + 2)?;
@@ -485,7 +486,7 @@ pub struct SyncRun {
     pub error_code: Option<String>,
 }
 
-fn decode_revision(data: &str) -> rusqlite::Result<EvidenceRevision> {
+pub(crate) fn decode_revision(data: &str) -> rusqlite::Result<EvidenceRevision> {
     serde_json::from_str(data).map_err(|err| {
         rusqlite::Error::FromSqlConversionFailure(
             0,
@@ -1594,267 +1595,5 @@ impl SqliteStore {
             });
         }
         Ok(sightings)
-    }
-
-    // ----- projects -------------------------------------------------------------------
-
-    /// Creates a project. Names are unique, case-insensitively.
-    ///
-    /// # Errors
-    /// [`StoreError`] on a duplicate or blank name, or backend failure.
-    pub fn create_project(
-        &mut self,
-        name: &str,
-        at: DateTime<Utc>,
-    ) -> Result<ProjectId, StoreError> {
-        write(&mut self.conn, self.options, |tx| {
-            tx.execute(
-                "INSERT INTO projects (name, created_at) VALUES (?1, ?2)",
-                params![name.trim(), to_millis(at)],
-            )
-            .map_err(map_err)?;
-            Ok(ProjectId(tx.last_insert_rowid()))
-        })
-    }
-
-    /// Deletes a project with its repository links and overrides. Evidence is untouched.
-    ///
-    /// # Errors
-    /// [`StoreError`] on backend failure.
-    pub fn delete_project(&mut self, project: ProjectId) -> Result<(), StoreError> {
-        write(&mut self.conn, self.options, |tx| {
-            tx.execute("DELETE FROM projects WHERE id = ?1", [project.0])
-                .map_err(map_err)?;
-            Ok(())
-        })
-    }
-
-    /// Links a repository (remote, or local-only clone) to a project.
-    ///
-    /// # Errors
-    /// [`StoreError::NotFound`] for an unknown local clone; backend failures.
-    pub fn link_project_repository(
-        &mut self,
-        project: ProjectId,
-        repository: &RepositoryRef,
-        at: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
-        write(&mut self.conn, self.options, |tx| {
-            match repository {
-                RepositoryRef::Remote(key) => {
-                    let (repo_id, _) = ensure_remote(tx, key, at)?;
-                    tx.execute(
-                        "INSERT OR IGNORE INTO project_repositories (project_id, remote_repository_id)
-                         VALUES (?1, ?2)",
-                        params![project.0, repo_id],
-                    )
-                    .map_err(map_err)?;
-                }
-                RepositoryRef::LocalOnly(clone) => {
-                    let (clone_id, _) = clone_row(tx, clone)?.ok_or(StoreError::NotFound {
-                        entity: "local clone",
-                        id: 0,
-                    })?;
-                    tx.execute(
-                        "INSERT OR IGNORE INTO project_repositories (project_id, local_clone_id)
-                         VALUES (?1, ?2)",
-                        params![project.0, clone_id],
-                    )
-                    .map_err(map_err)?;
-                }
-            }
-            Ok(())
-        })
-    }
-
-    /// Removes a repository link from a project.
-    ///
-    /// # Errors
-    /// [`StoreError`] on backend failure.
-    pub fn unlink_project_repository(
-        &mut self,
-        project: ProjectId,
-        repository: &RepositoryRef,
-    ) -> Result<(), StoreError> {
-        write(&mut self.conn, self.options, |tx| {
-            match repository {
-                RepositoryRef::Remote(key) => {
-                    if let Some((repo_id, _)) = find_remote(tx, key)? {
-                        tx.execute(
-                            "DELETE FROM project_repositories
-                             WHERE project_id = ?1 AND remote_repository_id = ?2",
-                            params![project.0, repo_id],
-                        )
-                        .map_err(map_err)?;
-                    }
-                }
-                RepositoryRef::LocalOnly(clone) => {
-                    if let Some((clone_id, _)) = clone_row(tx, clone)? {
-                        tx.execute(
-                            "DELETE FROM project_repositories
-                             WHERE project_id = ?1 AND local_clone_id = ?2",
-                            params![project.0, clone_id],
-                        )
-                        .map_err(map_err)?;
-                    }
-                }
-            }
-            Ok(())
-        })
-    }
-
-    /// Assigns one evidence item to a project by hand. Wins over repository links.
-    ///
-    /// # Errors
-    /// [`StoreError::NotFound`] for an unknown item; backend failures.
-    pub fn set_project_override(
-        &mut self,
-        uid: &EvidenceUid,
-        project: ProjectId,
-        at: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
-        write(&mut self.conn, self.options, |tx| {
-            let changed = tx
-                .execute(
-                    "INSERT INTO evidence_project_overrides (evidence_id, project_id, created_at)
-                     SELECT id, ?2, ?3 FROM evidence_items WHERE uid = ?1
-                     ON CONFLICT (evidence_id) DO UPDATE SET
-                         project_id = excluded.project_id, created_at = excluded.created_at",
-                    params![uid.as_str(), project.0, to_millis(at)],
-                )
-                .map_err(map_err)?;
-            if changed == 0 {
-                return Err(StoreError::NotFound {
-                    entity: "evidence item",
-                    id: 0,
-                });
-            }
-            Ok(())
-        })
-    }
-
-    /// Removes a manual assignment.
-    ///
-    /// # Errors
-    /// [`StoreError`] on backend failure.
-    pub fn clear_project_override(&mut self, uid: &EvidenceUid) -> Result<(), StoreError> {
-        write(&mut self.conn, self.options, |tx| {
-            tx.execute(
-                "DELETE FROM evidence_project_overrides
-                 WHERE evidence_id = (SELECT id FROM evidence_items WHERE uid = ?1)",
-                [uid.as_str()],
-            )
-            .map_err(map_err)?;
-            Ok(())
-        })
-    }
-
-    /// Resolves an item's project when read (ADR-0008): a manual override wins;
-    /// otherwise the projects linked to its repositories decide, and more than one stays
-    /// ambiguous. For a commit, the repositories are those of the non-excluded clones it
-    /// was seen in. `None` for an unknown item.
-    ///
-    /// # Errors
-    /// [`StoreError`] on backend failure or invalid stored data.
-    pub fn resolve_project(
-        &self,
-        uid: &EvidenceUid,
-    ) -> Result<Option<ProjectResolution>, StoreError> {
-        let Some(stored) = self.current_evidence(uid)? else {
-            return Ok(None);
-        };
-        let mut map = ProjectMap::default();
-        {
-            let mut stmt = self
-                .conn
-                .prepare(
-                    "SELECT pr.project_id, r.host, r.port, r.path, c.worktree_key
-                     FROM project_repositories pr
-                     LEFT JOIN remote_repositories r ON r.id = pr.remote_repository_id
-                     LEFT JOIN local_clones c ON c.id = pr.local_clone_id",
-                )
-                .map_err(map_err)?;
-            let rows = stmt
-                .query_map([], |row| {
-                    let project = ProjectId(row.get(0)?);
-                    let repository = match row.get::<_, Option<String>>(1)? {
-                        Some(_) => RepositoryRef::Remote(key_from_row(row, 1)?),
-                        None => {
-                            let key: String = row.get(4)?;
-                            RepositoryRef::LocalOnly(
-                                LocalCloneId::from_worktree_path(&key).map_err(|err| {
-                                    rusqlite::Error::FromSqlConversionFailure(
-                                        4,
-                                        rusqlite::types::Type::Text,
-                                        Box::new(invalid(err.to_string())),
-                                    )
-                                })?,
-                            )
-                        }
-                    };
-                    Ok((project, repository))
-                })
-                .map_err(map_err)?;
-            for row in rows {
-                let (project, repository) = row.map_err(map_err)?;
-                map.link_repository(project, repository);
-            }
-        }
-        let manual: Option<i64> = self
-            .conn
-            .query_row(
-                "SELECT o.project_id FROM evidence_project_overrides o
-                 JOIN evidence_items i ON i.id = o.evidence_id WHERE i.uid = ?1",
-                [uid.as_str()],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(map_err)?;
-        if let Some(project) = manual {
-            map.set_override(uid.clone(), ProjectId(project));
-        }
-
-        let mut sighting_repositories = Vec::new();
-        if stored.revision.item().kind() == EvidenceKind::Commit {
-            let clones: Vec<String> = {
-                let mut stmt = self
-                    .conn
-                    .prepare(
-                        "SELECT DISTINCT c.worktree_key FROM clone_sightings s
-                         JOIN evidence_items i ON i.id = s.evidence_id
-                         JOIN local_clones c ON c.id = s.clone_id
-                         WHERE i.uid = ?1 AND c.excluded = 0",
-                    )
-                    .map_err(map_err)?;
-                let rows = stmt
-                    .query_map([uid.as_str()], |row| row.get(0))
-                    .map_err(map_err)?;
-                rows.collect::<Result<_, _>>().map_err(map_err)?
-            };
-            for key in clones {
-                let id =
-                    LocalCloneId::from_worktree_path(&key).map_err(|e| invalid(e.to_string()))?;
-                if let Some(clone) = self.local_clone(&id)? {
-                    sighting_repositories.extend(clone.clone.repository_refs());
-                }
-            }
-            // Repositories a provider source saw the commit in.
-            let mut stmt = self
-                .conn
-                .prepare(
-                    "SELECT DISTINCT rr.host, rr.port, rr.path FROM evidence_observations o
-                     JOIN evidence_items i ON i.id = o.evidence_id
-                     JOIN remote_repositories rr ON rr.id = o.remote_repository_id
-                     WHERE i.uid = ?1 AND rr.excluded = 0",
-                )
-                .map_err(map_err)?;
-            let hosted = stmt
-                .query_map([uid.as_str()], |row| key_from_row(row, 0))
-                .map_err(map_err)?;
-            for key in hosted {
-                sighting_repositories.push(RepositoryRef::Remote(key.map_err(map_err)?));
-            }
-        }
-        Ok(Some(map.resolve(&stored.revision, &sighting_repositories)))
     }
 }

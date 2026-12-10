@@ -192,6 +192,59 @@ export interface GitSyncSummary {
   missingRoots: string[];
   overview: GitOverview;
 }
+
+// ----- Projects (ADR-0014) -----------------------------------------------------------
+
+export type AliasKind = "name" | "folder" | "title_keyword";
+
+export type RepositoryKey =
+  | { type: "remote"; host: string; port: number | null; path: string }
+  | { type: "localOnly"; cloneId: string };
+
+export type ProjectSuggestion =
+  | { type: "none" }
+  | { type: "one"; projectId: number; alias: string }
+  | { type: "ambiguous"; projectIds: number[] };
+
+export interface ProjectRepository {
+  key: RepositoryKey;
+  label: string;
+  hostKind: "github" | "gitlab" | "remote" | "local";
+  projectId: number | null;
+  excluded: boolean;
+  clones: { path: string; excluded: boolean }[];
+  commits: number;
+  sharesHistoryWith: string[];
+  suggestion: ProjectSuggestion;
+}
+
+export interface ProjectAliasView {
+  id: number;
+  kind: AliasKind;
+  value: string;
+}
+
+export interface Project {
+  id: number;
+  name: string;
+  description: string | null;
+  createdAt: Timestamp;
+  archivedAt: Timestamp | null;
+  aliases: ProjectAliasView[];
+  evidenceCount: number;
+}
+
+export type ProjectConflict =
+  | { type: "clone"; path: string; projectIds: number[] }
+  | { type: "alias"; aliasKind: AliasKind; value: string; projectIds: number[] };
+
+export interface ProjectOverview {
+  projects: Project[];
+  repositories: ProjectRepository[];
+  conflicts: ProjectConflict[];
+  ambiguousCount: number;
+  unresolvedCount: number;
+}
 export function errorMessage(err: unknown): string {
   if (typeof err === "object" && err !== null && "message" in err) {
     return String((err as CommandError).message);
@@ -238,6 +291,21 @@ export const api = {
     invoke<GitOverview>("set_git_identity_enabled", { email, enabled }),
   removeGitIdentity: (email: string) => invoke<GitOverview>("remove_git_identity", { email }),
   syncGitNow: () => invoke<GitSyncSummary>("sync_git_now"),
+  getProjectOverview: () => invoke<ProjectOverview>("get_project_overview"),
+  createProject: (name: string, description: string | null) =>
+    invoke<ProjectOverview>("create_project", { name, description }),
+  updateProject: (projectId: number, name: string, description: string | null) =>
+    invoke<ProjectOverview>("update_project", { projectId, name, description }),
+  setProjectArchived: (projectId: number, archived: boolean) =>
+    invoke<ProjectOverview>("set_project_archived", { projectId, archived }),
+  deleteProject: (projectId: number) => invoke<ProjectOverview>("delete_project", { projectId }),
+  assignProjectRepository: (projectId: number, repository: RepositoryKey) =>
+    invoke<ProjectOverview>("assign_project_repository", { projectId, repository }),
+  unassignProjectRepository: (projectId: number, repository: RepositoryKey) =>
+    invoke<ProjectOverview>("unassign_project_repository", { projectId, repository }),
+  addProjectAlias: (projectId: number, kind: AliasKind, value: string) =>
+    invoke<ProjectOverview>("add_project_alias", { projectId, kind, value }),
+  removeProjectAlias: (aliasId: number) => invoke<ProjectOverview>("remove_project_alias", { aliasId }),
 };
 
 export const events = {

@@ -35,6 +35,12 @@ pub enum EvidenceError {
         /// Why it was rejected.
         reason: &'static str,
     },
+    /// A project alias was empty, too long, or not usable for its kind.
+    #[error("invalid project alias: {reason}")]
+    InvalidAlias {
+        /// Why it was rejected, phrased for the person entering it.
+        reason: &'static str,
+    },
     /// A local clone path or remote name was empty.
     #[error("invalid local clone: {reason}")]
     InvalidClone {

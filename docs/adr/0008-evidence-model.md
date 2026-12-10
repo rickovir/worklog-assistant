@@ -209,6 +209,9 @@ Three separate entities:
   - none → unresolved.
 - Nothing is guessed from timing or root commits.
 - Window-title adapters (stage 8) will add a basis when they are built.
+- *Amended by ADR-0014:* a repository belongs to at most one project (enforced in
+  storage), and commits with no linked repository may resolve through your folder aliases
+  (basis `folderAlias`), again only when exactly one project matches.
 
 ## Consequences
 

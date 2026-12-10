@@ -85,7 +85,10 @@ pub use identity::{
     Authorship, EmailIdentity, IdentitySet, IdentitySource, ProviderAccount, github_noreply_emails,
 };
 pub use privacy::{Body, FieldClass, PrivacyClass, RetentionSettings};
-pub use project::{AssociationBasis, ProjectAssociation, ProjectId, ProjectMap, ProjectResolution};
+pub use project::{
+    AliasIndex, AliasKind, AliasMatch, AssociationBasis, ProjectAlias, ProjectAssociation,
+    ProjectId, ProjectMap, ProjectResolution, folder_names,
+};
 pub use repository::{
     CodebaseSuggestion, GitLabInstance, HostedProvider, HostedRepository, LocalClone, LocalCloneId,
     RemoteRepository, RemoteRepositoryKey, RepositoryRef, RepositoryRelation,

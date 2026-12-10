@@ -11,6 +11,7 @@ import { GitPanel } from "./components/GitPanel";
 import { Header } from "./components/Header";
 import { Notices } from "./components/Notices";
 import { PrivacyPanel } from "./components/PrivacyPanel";
+import { ProjectsPanel } from "./components/ProjectsPanel";
 import { EmptyState, ErrorState, LoadingState } from "./components/States";
 import { SummaryCards } from "./components/SummaryCards";
 import { Timeline } from "./components/Timeline";
@@ -131,6 +132,7 @@ export default function App() {
       {body}
       {privacy && <PrivacyPanel policy={privacy} onChange={updatePrivacy} />}
       <GitPanel onError={setError} />
+      <ProjectsPanel onError={setError} />
     </main>
   );
 }

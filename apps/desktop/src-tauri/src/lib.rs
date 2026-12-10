@@ -7,6 +7,7 @@
 mod commands;
 mod error;
 mod git;
+mod projects;
 mod state;
 
 use std::sync::{Arc, Mutex};
@@ -62,6 +63,15 @@ pub fn run() {
             git::set_git_identity_enabled,
             git::remove_git_identity,
             git::sync_git_now,
+            projects::get_project_overview,
+            projects::create_project,
+            projects::update_project,
+            projects::set_project_archived,
+            projects::delete_project,
+            projects::assign_project_repository,
+            projects::unassign_project_repository,
+            projects::add_project_alias,
+            projects::remove_project_alias,
         ])
         .build(tauri::generate_context!())
         .expect("tauri application failed to build");
