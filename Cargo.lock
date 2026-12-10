@@ -4438,6 +4438,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "worklog-credentials"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "windows-sys 0.101.0",
+ "zeroize",
+]
+
+[[package]]
 name = "worklog-desktop"
 version = "0.1.0"
 dependencies = [
@@ -4456,6 +4468,18 @@ dependencies = [
  "worklog-storage",
  "worklog-tracker",
  "worklog-windows-monitor",
+]
+
+[[package]]
+name = "worklog-evidence"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "worklog-core",
 ]
 
 [[package]]
@@ -4478,9 +4502,12 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "rusqlite",
+ "serde_json",
  "tempfile",
  "tracing",
  "worklog-core",
+ "worklog-credentials",
+ "worklog-evidence",
 ]
 
 [[package]]
@@ -4619,6 +4646,12 @@ dependencies = [
  "syn 3.0.10",
  "synstructure",
 ]
+
+[[package]]
+name = "zeroize"
+version = "1.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 
 [[package]]
 name = "zerotrie"

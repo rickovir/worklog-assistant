@@ -22,6 +22,8 @@ applications without their names. The database is only read, in one snapshot.
 
 ```
 crates/worklog-core             domain models, config, privacy policy, ports, daily reporting
+crates/worklog-credentials      connection tokens in Windows Credential Manager (ADR-0012)
+crates/worklog-evidence         development evidence domain model (ADR-0008), no I/O
 crates/worklog-storage          SQLite (rusqlite): migrations, repositories, concurrency
 crates/worklog-exporter         versioned JSON export contract (v1), atomic file write
 crates/worklog-tracker          session lifecycle, aggregation, recovery (no Tauri/Win32)

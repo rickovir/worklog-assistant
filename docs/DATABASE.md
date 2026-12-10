@@ -1,15 +1,18 @@
 # Database
 
 Worklog Assistant stores everything in one local SQLite file. This document describes
-the schema as implemented (schema version **1**, migration `0001` in
-`crates/worklog-storage/src/migrations.rs`). The DDL below was taken from a live database
-(`sqlite_master`). Design rationale is in ADR-0003 (concurrency), ADR-0004 (schema) and
-ADR-0005 (tracking semantics).
+the schema as implemented (schema version **3**: migrations `0001` to `0003` in
+`crates/worklog-storage/src/migrations.rs`). The v1 DDL below was taken from a live
+database (`sqlite_master`). Design rationale is in ADR-0003 (concurrency), ADR-0004
+(schema), ADR-0005 (tracking semantics), ADR-0008 (evidence model), ADR-0010 (evidence
+storage and migration safety), ADR-0011 (evidence provenance) and ADR-0012 (credential
+storage).
 
 ## Location
 
 `%APPDATA%\com.worklogassistant.desktop\worklog.db` (Tauri's app data directory), plus
-the WAL side files `worklog.db-wal` and `worklog.db-shm`.
+the WAL side files `worklog.db-wal` and `worklog.db-shm`, and one verified backup per
+schema upgrade (`worklog.db.pre-v<N>.bak`, see [Schema versioning](#schema-versioning)).
 
 ## Conventions
 
@@ -44,6 +47,21 @@ app) applies pending migrations inside one `BEGIN IMMEDIATE` transaction that re
 version first, so concurrent first opens migrate once. `OpenMode::ReadOnly` refuses any
 version other than the one it was built for. Released migrations are never edited; changes
 are appended as new migrations with an ADR.
+
+All pending migrations and the version update run in **one** transaction: a failure
+rolls everything back and the database stays at its old version. Before upgrading an
+existing database, `ReadWriteMigrate` writes `worklog.db.pre-v<N>.bak` with `VACUUM INTO`
+(never overwriting an earlier backup; `-2`, `-3`, … are used instead) and verifies it on
+a separate connection: `integrity_check` is `ok`, the `user_version` matches, and every
+table equals the database row for row. If verification fails the backup is removed and
+nothing is migrated. Restore: close the app, copy the `.bak` over `worklog.db`, delete
+any leftover `-wal`/`-shm`. See ADR-0010.
+
+| Version | Migration | Adds |
+|---|---|---|
+| 1 | `0001` | Tracking: sessions, activities, idle periods, privacy rules, settings |
+| 2 | `0002` | Development evidence (tables below); v1 tables untouched |
+| 3 | `0003` | Evidence provenance: observation tables; `evidence_revisions` rebuilt without `source_id`; one local Git source (ADR-0011) |
 
 ## Tables
 
@@ -169,6 +187,33 @@ CREATE TABLE settings (
 |---|---|---|
 | `title_mode` | `full`, `redacted` | `full` |
 
+## Evidence tables (migrations 0002 and 0003)
+
+Exact DDL is in `migrations.rs`. Timestamps follow the conventions above. No table holds a
+secret, a token or a credential-bearing URL.
+
+| Table | Kind | Contents |
+|---|---|---|
+| `evidence_sources` | Configuration | One connection: `local_git`, `github` (`github.com`) or one `gitlab` instance (`base_url`, `https://` only); your account id and login; the Credential Manager name (`WorklogAssistant/<provider>/<connection-id>`, unique), never the secret: the token is in the Windows Credential Manager (ADR-0012). |
+| `remote_repositories` | Configuration | Repository identity `host`, `port` (`NULL` = default), `path`, all normalised; unique on `(host, ifnull(port, 0), path)`. Optional provider facts (`provider`, `instance`, `provider_repo_id`, `fork_parent_id`). `excluded` flag. |
+| `local_clones` | Configuration | A worktree: `worktree_key` (normalised path, unique), path, Git dir, `root_commits` (JSON array, a hint only), `excluded` flag. |
+| `clone_remotes` | Configuration | Remote name → remote repository, per clone. |
+| `projects` | Interpretation | Name (unique, case-insensitive). |
+| `project_repositories` | Interpretation | Project → a remote repository or a local-only clone (exactly one). |
+| `evidence_project_overrides` | Interpretation | Your manual assignment of one item to a project; wins over repository links. |
+| `evidence_items` | Source evidence | Stable identity: `uid` (unique), `kind`, `provider`, `external_id`. **Insert-only** (trigger). |
+| `evidence_revisions` | Source evidence | One row per distinct content of an item, shared by every source that observed it: `data` (the domain revision as JSON, re-validated with its SHA-256 `content_hash` on read) and query copies (`occurred_at`, `remote_repository_id`, `change_request_uid`, `actor_is_self`, `privacy_class`). Unique `(evidence_id, content_hash)`. **Insert-only** (trigger). |
+| `evidence_observations` | Sync metadata (provenance) | Per item and source: the revision this source currently observes, first/last seen, last run, and the provider repository it was seen in (`NULL` for local Git). |
+| `revision_observations` | Sync metadata (provenance) | Per revision and source: this source observed this revision, first/last seen. A revision with no row is observed by no source. |
+| `evidence_state` | Sync metadata | Per item: current revision (the most recently observed one) (composite FK to a revision of the same item), `last_seen_at`, last run, `present` / `not_seen_since`. |
+| `sync_runs` | Sync metadata | One collection run: status `running`/`ok`/`partial`/`failed`, counters, a short `error_code` (never a response body). |
+| `sync_cursors` | Sync metadata | Resume point per source and scope. |
+| `clone_sightings` | Sync metadata | Commit seen in a clone on a ref, first and last seen. |
+
+Deleting an evidence item cascades to its revisions, state, observations, sightings and
+override. `evidence_sources` allows at most one `local_git` row. Exclusion and forgetting
+are described in ADR-0010; source removal (only that source's observations) in ADR-0011.
+
 ## Invariants
 
 Enforced by constraints (C) or by the tracker and its tests (T):
@@ -182,6 +227,13 @@ Enforced by constraints (C) or by the tracker and its tests (T):
 6. Sleep/hibernate gaps (more than `max(3 × poll interval, 10 s)` between observations) are
    recorded as neither activity nor idle time. (T)
 7. Individual polls are never stored; one row spans many polls. (T)
+8. Evidence items and revisions are never updated; a changed snapshot adds a revision and
+   an identical one adds nothing. (C, T)
+9. An item's current revision, and every observation's revision, is one of its own
+   revisions. (C)
+10. Migration 0002 and later never modify the v1 tables. (T)
+11. Removing a source deletes only its observations; evidence and revisions another
+    source observes are kept. (T)
 
 ## Privacy on write and on read
 

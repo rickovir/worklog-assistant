@@ -12,6 +12,8 @@ publish = false
 [workspace.dependencies]
 # Internal crates
 worklog-core = { path = "crates/worklog-core" }
+worklog-credentials = { path = "crates/worklog-credentials" }
+worklog-evidence = { path = "crates/worklog-evidence" }
 worklog-exporter = { path = "crates/worklog-exporter" }
 worklog-storage = { path = "crates/worklog-storage" }
 worklog-tracker = { path = "crates/worklog-tracker" }
@@ -22,10 +24,12 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock", "s
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 thiserror = "2.0.21"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 windows-sys = "0.101"
+zeroize = "1.9"
 
 # Dev-only
 chrono-tz = "0.10"
