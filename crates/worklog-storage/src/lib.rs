@@ -7,10 +7,14 @@
 //! tracking session across all processes. See `docs/adr/0003-sqlite-concurrency.md`.
 #![forbid(unsafe_code)]
 
+mod allocations;
 mod backup;
+mod category_rules;
 mod connection;
 mod connections;
 mod convert;
+mod day_decisions;
+mod day_review;
 mod evidence;
 mod git_collector;
 mod migrations;
@@ -21,7 +25,15 @@ mod store;
 mod window_context;
 
 #[cfg(test)]
+mod allocation_tests;
+#[cfg(test)]
+mod category_rule_tests;
+#[cfg(test)]
 mod connection_tests;
+#[cfg(test)]
+mod day_decision_tests;
+#[cfg(test)]
+mod day_review_tests;
 #[cfg(test)]
 mod evidence_tests;
 #[cfg(test)]
@@ -35,8 +47,14 @@ mod source_repository_tests;
 #[cfg(test)]
 mod window_context_tests;
 
+pub use allocations::{
+    AllocationEdit, AllocationError, AllocationEvent, AllocationSource, NewAllocation, Split,
+};
 pub use backup::BackupError;
+pub use category_rules::CategoryRuleStoreError;
 pub use connection::{OpenMode, StoreOptions};
+pub use day_decisions::ReviewDay;
+pub use day_review::DayReviewData;
 pub use evidence::{
     EvidenceObservation, EvidenceSource, EvidenceSourceId, LocalCloneRowId, NewEvidenceSource,
     PurgeSummary, RecordOutcome, RemoteRepositoryId, StoredEvidence, StoredLocalClone,

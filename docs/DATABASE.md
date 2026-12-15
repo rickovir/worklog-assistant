@@ -1,13 +1,13 @@
 # Database
 
 Worklog Assistant stores everything in one local SQLite file. This document describes
-the schema as implemented (schema version **7**: migrations `0001` to `0007` in
+the schema as implemented (schema version **9**: migrations `0001` to `0009` in
 `crates/worklog-storage/src/migrations.rs`). The v1 DDL below was taken from a live
 database (`sqlite_master`). Design rationale is in ADR-0003 (concurrency), ADR-0004
 (schema), ADR-0005 (tracking semantics), ADR-0008 (evidence model), ADR-0010 (evidence
 storage and migration safety), ADR-0011 (evidence provenance), ADR-0012 (credential
 storage), ADR-0013 (local Git collector), ADR-0014 (project mapping), ADR-0015 (GitHub
-connector) and ADR-0017 (window context resolver).
+connector), ADR-0017 (window context resolver) and ADR-0018 (time correlation).
 
 ## Location
 
@@ -65,6 +65,10 @@ any leftover `-wal`/`-shm`. See ADR-0010.
 | 3 | `0003` | Evidence provenance: observation tables; `evidence_revisions` rebuilt without `source_id`; one local Git source (ADR-0011) |
 | 4 | `0004` | Local Git collector configuration and repository status (ADR-0013); no existing table altered |
 | 5 | `0005` | Project mapping (ADR-0014): `projects` gains `description`, `archived_at`, `updated_at`; one project per repository; `project_aliases`. Interpretation tables only |
+| 6 | `0006` | Repositories a provider connection syncs (ADR-0015); sync configuration only |
+| 7 | `0007` | Manual project assignments of window activity (ADR-0017); interpretation only |
+| 8 | `0008` | Activity category rules (ADR-0018); configuration only, no existing table altered |
+| 9 | `0009` | Your worklog decisions (ADR-0018): allocations, their slices and evidence references, an append-only audit log; no existing table altered |
 
 ## Tables
 
@@ -235,7 +239,9 @@ setting (ADR-0013).
 
 Migration 0005 keeps the oldest link if a repository was linked to several projects
 through the storage API before (there was no UI for it). Deleting a project cascades to
-its repository links, aliases and manual overrides; evidence is never touched. Which
+its repository links, aliases and manual overrides; evidence is never touched. Since
+migration 0009 a project any worklog decision uses cannot be deleted (it is archived
+instead). Which
 project an item belongs to is computed when read (ADR-0014).
 
 ## GitHub connector table (migration 0006)
@@ -271,6 +277,35 @@ Everything else about window context (which repository and project an activity's
 points at, and why not) is computed when read and never stored (ADR-0017). The
 `activities` rows are referenced, never altered.
 
+## Category rule table (migration 0008)
+
+| Table | Kind | Contents |
+|---|---|---|
+| `activity_category_rules` | Configuration | A rule mapping an application or a window-title keyword to a category: `match_kind` (`process_name` or `title_keyword`), `pattern` as entered (at most 100 characters), `match_key` (lowercase, without `.exe` for applications; the title words joined by spaces for keywords), `category` (one of the six rule targets; never `unclassified`), `enabled`, `origin` (`user` or `starter`), `created_at`, `updated_at`. `UNIQUE (match_kind, match_key)`. |
+
+No category is stored for any activity: categories are computed when read from the
+enabled rules and the privacy-filtered rows (ADR-0018). Starter rules are inserted only
+when you ask, switched off. No other table references this one.
+
+## Worklog decision tables (migration 0009)
+
+| Table | Kind | Contents |
+|---|---|---|
+| `allocations` | Decision | One decision of yours: `local_date` (`YYYY-MM-DD`), the `time_zone` and `utc_offset_minutes` it was made in, `project_id` → `projects` (`ON DELETE RESTRICT`, nullable), `category` (one of the seven categories or NULL), `note` (≤ 2000), `status` (`draft`, `approved`, `rejected`), `origin` (`suggestion`, `suggestion_edited`, `manual`, `unobserved_manual`), `suggestion_id` (64 hex characters, only for suggestion origins), `unobserved_start`/`unobserved_end` (exactly for `unobserved_manual`, end after start), `basis` (JSON: how each slice was read when decided; ids and codes only, never titles), `engine_version`, `created_at`, `updated_at`, `approved_at` (set exactly when approved). Indexes on `local_date` and `project_id`. |
+| `allocation_slices` | Decision | The time ranges it covers: `allocation_id` (`ON DELETE CASCADE`), `source_kind` (`activity`, `idle`), `source_id`, `start_ms`, `end_ms` (end after start). **No foreign key to the activity rows**: those keep their own deletion behaviour, and a slice whose row is gone or no longer contains it is shown as orphaned when read. Primary key `(allocation_id, source_kind, source_id, start_ms)`; index on `(source_kind, source_id)`. |
+| `allocation_evidence` | Decision | Your events it refers to, by evidence uid (no foreign key, so a re-sync or a purge never removes a decision); primary key on the pair. |
+| `allocation_events` | Audit | One row per change: `allocation_id` (no foreign key, so history outlives a deleted draft), `related_ids` (JSON array: the new entry of a split, the entries a merge absorbed), `at`, `action` (`create`, `edit`, `split`, `merge`, `approve`, `reject`, `reopen`, `delete_draft`), `before`/`after` JSON snapshots. Triggers abort any `UPDATE` or `DELETE`: append-only. |
+
+Rules SQL cannot express are checked by the storage layer inside the same write
+transaction, and a refused change rolls back completely (an approval of several entries
+is all or nothing): a slice lies inside the local day and inside its row, its session is
+not running, and draft and approved slices of one row never overlap; unobserved time
+never overlaps a recorded activity or idle period, another unobserved entry, or a
+running session; approved entries cannot be changed or deleted until reopened; the
+project exists and is not archived. Rejected entries take no time. Nothing in these
+tables is exported (JSON Export v1.0 is unchanged), and the activity, idle, session and
+evidence rows are only read.
+
 ## Invariants
 
 Enforced by constraints (C) or by the tracker and its tests (T):
@@ -291,6 +326,9 @@ Enforced by constraints (C) or by the tracker and its tests (T):
 10. Migration 0002 and later never modify the v1 tables. (T)
 11. Removing a source deletes only its observations; evidence and revisions another
     source observes are kept. (T)
+12. `allocation_events` is append-only, and every change to a decision writes exactly
+    one event in the same transaction. (C, T)
+13. Slices of draft and approved decisions never overlap for one row. (T)
 
 ## Privacy on write and on read
 

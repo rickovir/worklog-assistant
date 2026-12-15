@@ -438,6 +438,171 @@ export interface WindowContextDay {
   unresolvedSeconds: number;
 }
 
+/** Activity categories (ADR-0018). `unclassified` is never the target of a rule. */
+export type ActivityCategory =
+  | "development"
+  | "meeting_discussion"
+  | "research_documentation"
+  | "review_testing"
+  | "planning_coordination"
+  | "other_work"
+  | "unclassified";
+
+export type RuleMatchKind = "process_name" | "title_keyword";
+
+export interface CategoryRule {
+  id: number;
+  pattern: { kind: RuleMatchKind; value: string; key: string };
+  category: ActivityCategory;
+  enabled: boolean;
+  origin: "user" | "starter";
+}
+
+export interface CategoryDay {
+  date: string;
+  /** Milliseconds per category a rule can suggest, including zeros. */
+  categories: { category: ActivityCategory; ms: number }[];
+  conflictSeconds: number;
+  unclassifiedSeconds: number;
+  excludedSeconds: number;
+  activitySeconds: number;
+  idleSeconds: number;
+  /** Milliseconds each enabled rule matched. */
+  ruleSeconds: { ruleId: number; ms: number }[];
+  conflicts: {
+    activityId: number;
+    processName: string | null;
+    windowTitle: string | null;
+    titleState: TitleState;
+    seconds: number;
+    categories: ActivityCategory[];
+    ruleIds: number[];
+  }[];
+  unclassifiedApps: { processName: string | null; seconds: number }[];
+}
+
+export interface CategoryRulesView {
+  rules: CategoryRule[];
+  missingStarterRules: number;
+  day: CategoryDay;
+}
+
+/** Day review (ADR-0018, Stages 9.3–9.5). Suggestions are computed when read. */
+export type Confidence = "unresolved" | "low" | "medium" | "high" | "setByYou";
+
+export type SuggestedProject =
+  | { status: "resolved"; project: number }
+  | { status: "ambiguous"; projects: number[] }
+  | { status: "unresolved" };
+
+export type SuggestedCategory =
+  | { status: "suggested"; category: ActivityCategory }
+  | { status: "conflict"; categories: ActivityCategory[] }
+  | { status: "unclassified" };
+
+/** Structured explanation codes; never contain window titles. */
+export type Explanation = { code: string } & Record<string, unknown>;
+
+export interface Suggestion {
+  suggestionId: string;
+  project: SuggestedProject;
+  category: SuggestedCategory;
+  start: Timestamp;
+  end: Timestamp;
+  durationMs: number;
+  members: { activityId: number; sessionId: number; start: Timestamp; end: Timestamp; durationMs: number }[];
+  interleaved: { activeMs: number; idleMs: number; unobservedMs: number };
+  switchesPerHour: number;
+  fragmented: boolean;
+  evidence: string[];
+  confidence: { project: Confidence; category: Confidence; overall: Confidence };
+  explanation: Explanation[];
+  openSession: boolean;
+  /** You rejected it; its time stays unallocated. */
+  rejected: boolean;
+}
+
+/** Stage 9.4: your worklog decisions. */
+export type RowRef = { kind: "activity"; id: number } | { kind: "idle"; id: number };
+export interface Slice {
+  source: RowRef;
+  start: Timestamp;
+  end: Timestamp;
+}
+export type SliceReading =
+  | { kind: "activity"; project: SuggestedProject; category: SuggestedCategory; evidence: string[] }
+  | { kind: "idle"; reason: IdleReason }
+  | { kind: "missing" }
+  | { kind: "outsideRow" };
+export type AllocationStatus = "draft" | "approved" | "rejected";
+export type AllocationOrigin = "suggestion" | "suggestion_edited" | "manual" | "unobserved_manual";
+export interface Allocation {
+  id: number;
+  localDate: string;
+  timeZone: string;
+  utcOffsetMinutes: number;
+  project: number | null;
+  category: ActivityCategory | null;
+  note: string | null;
+  status: AllocationStatus;
+  origin: AllocationOrigin;
+  suggestionId: string | null;
+  slices: Slice[];
+  unobserved: { start: Timestamp; end: Timestamp } | null;
+  evidence: string[];
+  basis: { engineVersion: number; evidenceAvailable: boolean; slices: { slice: Slice; reading: SliceReading }[] };
+  engineVersion: number;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+  approvedAt: Timestamp | null;
+}
+export type AllocationChange =
+  | { code: "sliceMissing"; slice: Slice }
+  | { code: "sliceOutsideRow"; slice: Slice }
+  | { code: "projectChanged"; slice: Slice; before: SuggestedProject; after: SuggestedProject }
+  | { code: "categoryChanged"; slice: Slice; before: SuggestedCategory; after: SuggestedCategory }
+  | { code: "evidenceMissing"; uid: string }
+  | { code: "evidenceNotSeenUpstream"; uid: string }
+  | { code: "evidenceUnavailable" };
+export interface AllocationView {
+  allocation: Allocation;
+  observedMs: number;
+  unobservedMs: number;
+  changes: AllocationChange[];
+  orphaned: boolean;
+}
+
+export interface DayReview {
+  date: string;
+  engineVersion: number;
+  ledger: Record<string, unknown>;
+  observedSpan: { start: Timestamp; end: Timestamp; unobservedMs: number } | null;
+  anomalyCount: number;
+  totals: {
+    suggestedMs: number;
+    excludedMs: number;
+    idleMs: number;
+    liveTailMs: number;
+    allocatedActivityMs: number;
+    allocatedIdleMs: number;
+    /** Never part of observed time. */
+    unobservedManualMs: number;
+  };
+  suggestions: Suggestion[];
+  idle: { idlePeriodId: number; sessionId: number; start: Timestamp; end: Timestamp; durationMs: number; reason: string }[];
+  excluded: { activityId: number; sessionId: number; start: Timestamp; end: Timestamp; durationMs: number }[];
+  markers: {
+    uid: string;
+    kind: string;
+    occurredAt: Timestamp;
+    project: number | null;
+    upstreamPresent: boolean;
+    suggestionIds: string[];
+  }[];
+  evidenceAvailable: boolean;
+  allocations: AllocationView[];
+}
+
 export function errorMessage(err: unknown): string {
   if (typeof err === "object" && err !== null && "message" in err) {
     return String((err as CommandError).message);
@@ -526,6 +691,25 @@ export const api = {
   getWindowContext: (date: string) => invoke<WindowContextDay>("get_window_context", { date }),
   setActivityProject: (date: string, activityId: number, projectId: number | null) =>
     invoke<WindowContextDay>("set_activity_project", { date, activityId, projectId }),
+  getCategoryRules: (date: string) => invoke<CategoryRulesView>("get_category_rules", { date }),
+  addCategoryRule: (date: string, kind: RuleMatchKind, pattern: string, category: ActivityCategory) =>
+    invoke<CategoryRulesView>("add_category_rule", { date, kind, pattern, category }),
+  setCategoryRuleEnabled: (date: string, ruleId: number, enabled: boolean) =>
+    invoke<CategoryRulesView>("set_category_rule_enabled", { date, ruleId, enabled }),
+  setCategoryRuleCategory: (date: string, ruleId: number, category: ActivityCategory) =>
+    invoke<CategoryRulesView>("set_category_rule_category", { date, ruleId, category }),
+  removeCategoryRule: (date: string, ruleId: number) =>
+    invoke<CategoryRulesView>("remove_category_rule", { date, ruleId }),
+  addStarterCategoryRules: (date: string) => invoke<CategoryRulesView>("add_starter_category_rules", { date }),
+  getDayReview: (date: string) => invoke<DayReview>("get_day_review", { date }),
+  /** Accepts a suggestion as a draft entry; `projectId` picks one of several candidates. */
+  acceptSuggestion: (date: string, suggestionId: string, projectId: number | null = null) =>
+    invoke<number>("accept_suggestion", { date, suggestionId, projectId }),
+  /** Rejects a suggestion; its time stays unallocated. */
+  rejectSuggestion: (date: string, suggestionId: string) =>
+    invoke<number>("reject_suggestion", { date, suggestionId }),
+  /** Deletes a draft or rejected entry (undo). Approved entries are refused. */
+  deleteAllocation: (allocationId: number) => invoke<void>("delete_allocation", { allocationId }),
 };
 
 export const events = {

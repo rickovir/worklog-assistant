@@ -481,6 +481,91 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     CREATE INDEX ix_activity_project_overrides_project
         ON activity_project_overrides (project_id);
     ",
+    // 0008: activity category rules (ADR-0018). Configuration only: a rule maps an
+    // application or a window-title keyword to a category; categories are computed when
+    // read and never stored. Starter rules are added only on request, switched off.
+    "
+    CREATE TABLE activity_category_rules (
+        id         INTEGER PRIMARY KEY,
+        match_kind TEXT    NOT NULL CHECK (match_kind IN ('process_name', 'title_keyword')),
+        pattern    TEXT    NOT NULL CHECK (length(trim(pattern)) > 0 AND length(pattern) <= 100),
+        match_key  TEXT    NOT NULL CHECK (length(match_key) > 0),
+        category   TEXT    NOT NULL CHECK (category IN ('development', 'meeting_discussion',
+                               'research_documentation', 'review_testing',
+                               'planning_coordination', 'other_work')),
+        enabled    INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+        origin     TEXT    NOT NULL CHECK (origin IN ('user', 'starter')),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        UNIQUE (match_kind, match_key)
+    );
+    ",
+    // 0009: your worklog decisions (ADR-0018). Decision and audit tables only: slices
+    // reference activity and idle rows by id without a foreign key, so the v1 tables
+    // keep their deletion behaviour and orphans are detected when read. A project with
+    // allocations cannot be deleted (archive it instead). The event log is append-only.
+    "
+    CREATE TABLE allocations (
+        id                 INTEGER PRIMARY KEY,
+        local_date         TEXT    NOT NULL
+            CHECK (local_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+        time_zone          TEXT    NOT NULL CHECK (length(time_zone) BETWEEN 1 AND 100),
+        utc_offset_minutes INTEGER NOT NULL CHECK (utc_offset_minutes BETWEEN -1440 AND 1440),
+        project_id         INTEGER REFERENCES projects (id) ON DELETE RESTRICT,
+        category           TEXT CHECK (category IS NULL OR category IN ('development',
+                               'meeting_discussion', 'research_documentation',
+                               'review_testing', 'planning_coordination', 'other_work',
+                               'unclassified')),
+        note               TEXT CHECK (note IS NULL OR length(note) <= 2000),
+        status             TEXT    NOT NULL CHECK (status IN ('draft', 'approved', 'rejected')),
+        origin             TEXT    NOT NULL CHECK (origin IN ('suggestion', 'suggestion_edited',
+                               'manual', 'unobserved_manual')),
+        suggestion_id      TEXT CHECK (suggestion_id IS NULL OR length(suggestion_id) = 64),
+        unobserved_start   INTEGER,
+        unobserved_end     INTEGER,
+        basis              TEXT    NOT NULL CHECK (json_valid(basis)),
+        engine_version     INTEGER NOT NULL CHECK (engine_version >= 1),
+        created_at         INTEGER NOT NULL,
+        updated_at         INTEGER NOT NULL,
+        approved_at        INTEGER,
+        CHECK ((status = 'approved') = (approved_at IS NOT NULL)),
+        CHECK ((origin = 'unobserved_manual') = (unobserved_start IS NOT NULL)),
+        CHECK ((unobserved_start IS NULL) = (unobserved_end IS NULL)),
+        CHECK (unobserved_end IS NULL OR unobserved_end > unobserved_start),
+        CHECK (origin IN ('suggestion', 'suggestion_edited') OR suggestion_id IS NULL)
+    );
+    CREATE INDEX ix_allocations_date ON allocations (local_date);
+    CREATE INDEX ix_allocations_project ON allocations (project_id);
+    CREATE TABLE allocation_slices (
+        allocation_id INTEGER NOT NULL REFERENCES allocations (id) ON DELETE CASCADE,
+        source_kind   TEXT    NOT NULL CHECK (source_kind IN ('activity', 'idle')),
+        source_id     INTEGER NOT NULL,
+        start_ms      INTEGER NOT NULL,
+        end_ms        INTEGER NOT NULL CHECK (end_ms > start_ms),
+        PRIMARY KEY (allocation_id, source_kind, source_id, start_ms)
+    );
+    CREATE INDEX ix_allocation_slices_source ON allocation_slices (source_kind, source_id);
+    CREATE TABLE allocation_evidence (
+        allocation_id INTEGER NOT NULL REFERENCES allocations (id) ON DELETE CASCADE,
+        evidence_uid  TEXT    NOT NULL,
+        PRIMARY KEY (allocation_id, evidence_uid)
+    );
+    CREATE TABLE allocation_events (
+        id            INTEGER PRIMARY KEY,
+        allocation_id INTEGER NOT NULL,
+        related_ids   TEXT    NOT NULL DEFAULT '[]' CHECK (json_valid(related_ids)),
+        at            INTEGER NOT NULL,
+        action        TEXT    NOT NULL CHECK (action IN ('create', 'edit', 'split', 'merge',
+                          'approve', 'reject', 'reopen', 'delete_draft')),
+        before        TEXT CHECK (before IS NULL OR json_valid(before)),
+        after         TEXT CHECK (after IS NULL OR json_valid(after))
+    );
+    CREATE INDEX ix_allocation_events_allocation ON allocation_events (allocation_id);
+    CREATE TRIGGER allocation_events_no_update BEFORE UPDATE ON allocation_events
+    BEGIN SELECT RAISE(ABORT, 'allocation_events is append-only'); END;
+    CREATE TRIGGER allocation_events_no_delete BEFORE DELETE ON allocation_events
+    BEGIN SELECT RAISE(ABORT, 'allocation_events is append-only'); END;
+    ",
 ];
 
 /// Tables created by migration 0001. Migrations 0002 and later never alter them.

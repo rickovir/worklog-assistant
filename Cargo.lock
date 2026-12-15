@@ -4807,6 +4807,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "worklog-correlation"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "worklog-core",
+ "worklog-evidence",
+]
+
+[[package]]
 name = "worklog-credentials"
 version = "0.1.0"
 dependencies = [
@@ -4833,6 +4847,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "worklog-core",
+ "worklog-correlation",
  "worklog-credentials",
  "worklog-evidence",
  "worklog-exporter",
@@ -4943,11 +4958,13 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "rusqlite",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
  "worklog-core",
+ "worklog-correlation",
  "worklog-credentials",
  "worklog-evidence",
 ]

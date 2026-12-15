@@ -1,0 +1,23 @@
+[package]
+name = "worklog-correlation"
+description = "Time correlation for Worklog Assistant: day ledger and accounting (ADR-0018)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+serde.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+worklog-core.workspace = true
+worklog-evidence.workspace = true
+
+[dev-dependencies]
+chrono-tz.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

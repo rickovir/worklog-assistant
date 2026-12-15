@@ -4,12 +4,14 @@
 //! tracker thread in the stopped state. Tracking starts only from the `start_tracking`
 //! command. On exit, a running session is finished as `interrupted`.
 
+mod categories;
 mod commands;
 mod error;
 mod git;
 mod github;
 mod gitlab;
 mod projects;
+mod review;
 mod state;
 mod window_context;
 
@@ -93,6 +95,16 @@ pub fn run() {
             projects::remove_project_alias,
             window_context::get_window_context,
             window_context::set_activity_project,
+            categories::get_category_rules,
+            categories::add_category_rule,
+            categories::set_category_rule_enabled,
+            categories::set_category_rule_category,
+            categories::remove_category_rule,
+            categories::add_starter_category_rules,
+            review::get_day_review,
+            review::accept_suggestion,
+            review::reject_suggestion,
+            review::delete_allocation,
         ])
         .build(tauri::generate_context!())
         .expect("tauri application failed to build");

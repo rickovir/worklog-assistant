@@ -113,7 +113,7 @@ pub(crate) fn parse_date(date: &str) -> Result<NaiveDate, CommandError> {
 }
 
 /// The session this app is tracking, so its unsaved tail is shown up to now.
-fn live_tail(status: TrackerStatus) -> Option<LiveTail> {
+pub(crate) fn live_tail(status: TrackerStatus) -> Option<LiveTail> {
     let session = status.session?;
     let open_segment = status.current.map(|current| match current {
         CurrentSegment::Activity { started_at, .. } => (LiveSegmentKind::Activity, started_at),
@@ -181,7 +181,7 @@ fn suggested_file_name(range: DateRange) -> String {
     }
 }
 
-fn gap_threshold(state: &AppState) -> Result<TimeDelta, CommandError> {
+pub(crate) fn gap_threshold(state: &AppState) -> Result<TimeDelta, CommandError> {
     TimeDelta::from_std(state.config.gap_threshold())
         .map_err(|err| CommandError::Internal(err.to_string()))
 }

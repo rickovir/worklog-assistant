@@ -181,9 +181,9 @@ fn files_in(dir: &Path) -> Vec<String> {
 }
 
 #[test]
-fn schema_version_is_seven() {
-    assert_eq!(SCHEMA_VERSION, 7);
-    assert_eq!(MIGRATIONS.len(), 7);
+fn schema_version_is_nine() {
+    assert_eq!(SCHEMA_VERSION, 9);
+    assert_eq!(MIGRATIONS.len(), 9);
 }
 
 #[test]
@@ -685,4 +685,69 @@ fn a_v2_evidence_database_upgrades_with_provenance_from_its_recorders() {
         )
         .unwrap();
     assert_eq!(store.evidence_history(uid).unwrap(), [second]);
+}
+
+/// Every table and every row, keyed by table name.
+fn all_rows(conn: &Connection) -> Vec<(String, Vec<Vec<Value>>)> {
+    let mut stmt = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .unwrap();
+    let tables: Vec<String> = stmt
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    tables
+        .into_iter()
+        .map(|table| {
+            let rows = rows(conn, &table);
+            (table, rows)
+        })
+        .collect()
+}
+
+#[test]
+fn a_v7_database_upgrades_to_the_latest_version_with_every_row_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("worklog.db");
+    create_v1_database(&db);
+    {
+        let options = StoreOptions::default();
+        let mut conn = connection::open(&db, OpenMode::ReadWriteMigrate, options).unwrap();
+        assert_eq!(
+            migrate_with(&mut conn, options, &MIGRATIONS[..7]).unwrap(),
+            [2, 3, 4, 5, 6, 7]
+        );
+        conn.execute_batch(
+            "INSERT INTO projects (id, name, description, created_at, updated_at)
+                 VALUES (1, 'Alpha', NULL, 0, 0);
+             INSERT INTO project_aliases (project_id, kind, value, match_key, created_at)
+                 VALUES (1, 'title_keyword', 'Alpha', 'alpha', 0);
+             INSERT INTO activity_project_overrides (activity_id, project_id, created_at)
+                 VALUES (1, 1, 0);",
+        )
+        .unwrap();
+    }
+    let before = all_rows(&raw(&db));
+    assert!(!table_exists(&raw(&db), "activity_category_rules"));
+
+    drop(open(&db).unwrap());
+
+    let after_conn = raw(&db);
+    assert_eq!(version(&after_conn), SCHEMA_VERSION);
+    let mut after = all_rows(&after_conn);
+    for table in [
+        "activity_category_rules",
+        "allocations",
+        "allocation_slices",
+        "allocation_evidence",
+        "allocation_events",
+    ] {
+        let added = after.iter().position(|(t, _)| t == table).unwrap();
+        assert!(after.remove(added).1.is_empty(), "{table} starts empty");
+    }
+    assert_eq!(after, before, "every existing row is unchanged");
+    let backup = backup_path(&db, "");
+    assert_eq!(version(&raw(&backup)), 7);
+    assert_eq!(all_rows(&raw(&backup)), before);
 }

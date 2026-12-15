@@ -72,6 +72,10 @@ pub enum ProjectError {
     /// The project already has this alias.
     #[error("the project already has this alias")]
     DuplicateAlias,
+    /// Worklog decisions use the project (ADR-0018): it is archived instead, so they
+    /// keep pointing at it.
+    #[error("{0} worklog entries use this project; archive it instead")]
+    HasAllocations(usize),
     /// A storage failure.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -576,10 +580,12 @@ impl SqliteStore {
 
     /// Deletes a project with its repository links, aliases and manual assignments.
     /// Evidence, its revisions and provenance are untouched: the items resolve without
-    /// the project from then on.
+    /// the project from then on. A project any worklog decision uses (any status) is
+    /// never deleted: archive it instead.
     ///
     /// # Errors
-    /// [`ProjectError::ProjectNotFound`] or a storage failure.
+    /// [`ProjectError::ProjectNotFound`], [`ProjectError::HasAllocations`] or a storage
+    /// failure.
     pub fn delete_project(&mut self, id: ProjectId) -> Result<ProjectDeletion, ProjectError> {
         project_write(self, |tx| {
             require_project(tx, id)?;
@@ -593,6 +599,10 @@ impl SqliteStore {
                     .map_err(map_err)?;
                 usize::try_from(rows).map_err(|_| invalid("negative count"))
             };
+            let allocations = count("allocations")?;
+            if allocations > 0 {
+                return Err(ProjectError::HasAllocations(allocations));
+            }
             let deletion = ProjectDeletion {
                 repositories: count("project_repositories")?,
                 aliases: count("project_aliases")?,

@@ -22,6 +22,7 @@ applications without their names. The database is only read, in one snapshot.
 
 ```
 crates/worklog-core             domain models, config, privacy policy, ports, daily reporting
+crates/worklog-correlation      time correlation: ledger, categories, suggestions (ADR-0018), no I/O
 crates/worklog-credentials      connection tokens in Windows Credential Manager (ADR-0012)
 crates/worklog-evidence         development evidence domain model (ADR-0008), no I/O
 crates/worklog-git              local Git collector: discovery, safe git.exe runner (ADR-0013)
