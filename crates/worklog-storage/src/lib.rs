@@ -53,7 +53,7 @@ pub use allocations::{
 pub use backup::BackupError;
 pub use category_rules::CategoryRuleStoreError;
 pub use connection::{OpenMode, StoreOptions};
-pub use day_decisions::ReviewDay;
+pub use day_decisions::{EntryFields, ReviewDay};
 pub use day_review::DayReviewData;
 pub use evidence::{
     EvidenceObservation, EvidenceSource, EvidenceSourceId, LocalCloneRowId, NewEvidenceSource,

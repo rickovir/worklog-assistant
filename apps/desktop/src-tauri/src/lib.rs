@@ -105,6 +105,15 @@ pub fn run() {
             review::accept_suggestion,
             review::reject_suggestion,
             review::delete_allocation,
+            review::edit_allocation,
+            review::split_allocation,
+            review::merge_allocations,
+            review::approve_allocations,
+            review::reopen_allocation,
+            review::reject_allocation,
+            review::allocation_history,
+            review::allocate_time,
+            review::add_unobserved_time,
         ])
         .build(tauri::generate_context!())
         .expect("tauri application failed to build");

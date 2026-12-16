@@ -1,6 +1,6 @@
 # ADR-0018: Time correlation and the day ledger
 
-- Status: Accepted (Stages 9.1–9.5 implemented; Stage 9.6 designed, not yet built)
+- Status: Accepted (Stages 9.1–9.6 implemented)
 - Date: 2026-12-10
 - Builds on: ADR-0002 (window-title privacy), ADR-0005 (tracking semantics), ADR-0006
   (daily reporting), ADR-0008 (evidence model), ADR-0014 (project mapping), ADR-0017
@@ -300,6 +300,51 @@ entries with what changed since you decided.
 - Approving, editing, splitting, merging, manual and unobserved entries and the
   history drawer come with Stage 9.6.
 
+## Stage 9.6: editing your entries
+
+The entry list of the Day review (`DayReviewEntries.tsx`) edits your decisions. Every
+write goes through the Stage 9.4 storage operations, so it is validated in one write
+transaction (a refusal rolls back everything) and writes one audit event per entry it
+changes. Refusals reach the UI as `invalid_input` with the storage layer's message;
+the form stays open so nothing typed is lost.
+
+- **Edit** a draft (`edit_allocation(allocationId, projectId, category, note)`): all
+  three fields are sent and set (`null` clears one). Only active projects are offered;
+  an archived project already on the entry is shown and may be kept, never chosen anew
+  (the storage layer refuses it). Categories are the fixed set, `unclassified`
+  included; reclassifying is editing the category. Notes are trimmed and at most 2000
+  characters. A suggestion's origin becomes `suggestion_edited`.
+- **Split** a draft (`split_allocation(allocationId, split)`) at a local time
+  (`{kind: "at"}`, the only way for unobserved time) or by chosen stored ranges
+  (`{kind: "slices"}`); both parts keep project, category and note.
+- **Merge** two or more selected drafts of observed time into the earliest
+  (`merge_allocations(targetId, otherIds)`); unobserved time and other days are refused.
+- **Approve** one draft or all selected drafts at once (`approve_allocations(ids)`, all
+  or nothing, each re-checked against its rows). **Reopen** an approved or rejected
+  entry (`reopen_allocation`), **reject** a draft (`reject_allocation`, its time
+  returns to the suggestions), and **delete** a draft or rejected entry as before.
+- **Entries from chosen time** (`allocate_time(date, slices, projectId, category,
+  note)`): the UI offers the observed time that is in no entry yet (suggestion members,
+  rejected suggestions' members, idle and excluded time), optionally cut to a from–to
+  window. The storage layer (`SqliteStore::allocate_ranges`) reads the ranges against
+  the day's stored rows and computes the basis snapshot itself (`SliceReader::basis`),
+  as `accept_suggestion` does; a range whose row is not in the day or that is outside
+  its row is refused before the Stage 9.4 checks run. The origin is `manual`.
+- **Time not observed** (`add_unobserved_time(date, start, end, …)`,
+  `SqliteStore::add_unobserved_time`): origin `unobserved_manual`, refused where
+  anything was recorded. It is listed in its own section, "Added, not observed", with
+  its own total, and never added to observed time; the timeline axis widens to show it.
+- Manual and unobserved entries need a project or a category (as accepting does).
+- **History drawer** (`allocation_history`): every event of the entry, oldest first,
+  rendered as field differences (project, category, note, status, origin, time ranges,
+  number of linked events); a split names the new entry and what moved, a merge the
+  entries it took in. Snapshots hold ids, times and codes only, so no window title can
+  appear.
+- **Ids are never reused.** `allocations.id` is a plain rowid, which SQLite reuses
+  after the highest row is deleted (a merge or an undo); a new entry would then inherit
+  the removed entry's history. New ids are now one above the highest id the table or
+  the audit log ever named. No schema change.
+
 ## Consequences
 
 - Stages 9.2–9.6 build on one exact account of the day. Classification and allocation
@@ -309,6 +354,7 @@ entries with what changed since you decided.
   editor; tracking rows, the dashboard and the export are unchanged. Stage 9.3 adds no
   schema change and writes nothing. Stage 9.4 adds decision and audit tables (schema
   version 9) that reference rows without altering them; deleting a project used by a
-  decision is refused.
+  decision is refused. Stages 9.5 and 9.6 add commands and UI only; tracking rows, the
+  dashboard and JSON Export v1.0 are unchanged.
 - Release-build timing: a day of 5,000 rows takes about 1.5 ms, and 50,000 rows (a
   switch every 1.7 s for 24 hours) about 14 ms.

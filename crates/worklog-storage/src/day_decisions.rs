@@ -5,12 +5,17 @@
 //! from that. A suggestion that changed meanwhile (another id) is refused, so what you
 //! accept is what is suggested now. The write itself is validated again by
 //! [`SqliteStore::create_allocation`].
+//!
+//! Entries you make yourself (Stage 9.6) follow the same pattern: the caller names the
+//! time ranges, but how they read (the basis snapshot) is always computed here from the
+//! stored rows, never taken from the caller.
 
 use chrono::{DateTime, TimeDelta, Utc};
 use worklog_core::{DayWindow, LiveTail, StoreError};
 use worklog_correlation::{
-    AllocationId, DayReview, ReviewInput, RowRef, Slice, SliceReader, SuggestedCategory,
-    SuggestedProject, Suggestion, build_day_ledger, build_day_review,
+    ActivityCategory, AllocationId, DayReview, ReviewInput, RowRef, Slice, SliceReader,
+    SliceReading, SuggestedCategory, SuggestedProject, Suggestion, UnobservedRange,
+    build_day_ledger, build_day_review,
 };
 use worklog_evidence::ProjectId;
 
@@ -55,6 +60,37 @@ fn with_input<R>(
         evidence: data.evidence.as_deref(),
         allocations: &data.allocations,
     })
+}
+
+/// What you record on an entry you make yourself.
+#[derive(Debug, Clone, Default)]
+pub struct EntryFields {
+    /// Project (must be active).
+    pub project: Option<ProjectId>,
+    /// Category.
+    pub category: Option<ActivityCategory>,
+    /// Note (trimmed; empty means none; at most 2000 characters).
+    pub note: Option<String>,
+}
+
+impl EntryFields {
+    /// The fields with the note trimmed (empty means none); refused without a project
+    /// or category.
+    fn checked(&self) -> Result<Self, AllocationError> {
+        if self.project.is_none() && self.category.is_none() {
+            return Err(AllocationError::Invalid("choose a project or a category"));
+        }
+        Ok(Self {
+            project: self.project,
+            category: self.category,
+            note: self
+                .note
+                .as_deref()
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .map(str::to_owned),
+        })
+    }
 }
 
 /// The time ranges of a suggestion's members.
@@ -190,5 +226,87 @@ impl SqliteStore {
             },
             basis,
         })
+    }
+    /// Creates a draft from time ranges of activity or idle rows you chose (Stage 9.6).
+    /// The ranges are read against the stored rows of `day` here; a range whose row is
+    /// not among them, or that is outside its row, is refused. The write is validated
+    /// again by [`SqliteStore::create_allocation`] (inside the day, finished session, not
+    /// in another entry).
+    ///
+    /// # Errors
+    /// [`AllocationError::Invalid`] without a project or category or without time;
+    /// [`AllocationError::SourceMissing`], [`AllocationError::OutsideSource`]; the rules
+    /// of [`SqliteStore::create_allocation`]; backend failures.
+    pub fn allocate_ranges(
+        &mut self,
+        day: &ReviewDay,
+        slices: &[Slice],
+        fields: &EntryFields,
+    ) -> Result<AllocationId, AllocationError> {
+        let EntryFields {
+            project,
+            category,
+            note,
+        } = fields.checked()?;
+        if slices.is_empty() {
+            return Err(AllocationError::Invalid("choose the time to allocate"));
+        }
+        let data = self.day_review_data(&day.day)?;
+        let basis = with_input(&data, day, |input| SliceReader::new(input).basis(slices));
+        for reading in &basis.slices {
+            match reading.reading {
+                SliceReading::Missing => return Err(AllocationError::SourceMissing),
+                SliceReading::OutsideRow => return Err(AllocationError::OutsideSource),
+                _ => {}
+            }
+        }
+        let request = NewAllocation {
+            day: day.day,
+            time_zone: day.time_zone.clone(),
+            utc_offset_minutes: day.utc_offset_minutes,
+            project,
+            category,
+            note,
+            source: AllocationSource::Manual {
+                slices: slices.to_vec(),
+            },
+            basis,
+        };
+        self.create_allocation(&request, day.now)
+    }
+
+    /// Adds time that was not observed (a meeting away from the computer) as a draft
+    /// (Stage 9.6). It is always reported apart from observed time, and refused where
+    /// anything was recorded.
+    ///
+    /// # Errors
+    /// [`AllocationError::Invalid`] without a project or category or with an empty
+    /// range; [`AllocationError::ObservedTime`], [`AllocationError::Overlap`],
+    /// [`AllocationError::OutsideDay`], [`AllocationError::SessionActive`]; backend
+    /// failures.
+    pub fn add_unobserved_time(
+        &mut self,
+        day: &ReviewDay,
+        range: UnobservedRange,
+        fields: &EntryFields,
+    ) -> Result<AllocationId, AllocationError> {
+        let EntryFields {
+            project,
+            category,
+            note,
+        } = fields.checked()?;
+        let data = self.day_review_data(&day.day)?;
+        let basis = with_input(&data, day, |input| SliceReader::new(input).basis(&[]));
+        let request = NewAllocation {
+            day: day.day,
+            time_zone: day.time_zone.clone(),
+            utc_offset_minutes: day.utc_offset_minutes,
+            project,
+            category,
+            note,
+            source: AllocationSource::Unobserved(range),
+            basis,
+        };
+        self.create_allocation(&request, day.now)
     }
 }

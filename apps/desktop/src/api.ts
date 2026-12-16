@@ -603,6 +603,29 @@ export interface DayReview {
   allocations: AllocationView[];
 }
 
+/** Stage 9.6: one audit event of an entry. Snapshots hold ids, times and codes only. */
+export type AllocationAction =
+  | "create"
+  | "edit"
+  | "split"
+  | "merge"
+  | "approve"
+  | "reject"
+  | "reopen"
+  | "delete_draft";
+export interface AllocationEvent {
+  id: number;
+  allocationId: number;
+  relatedIds: number[];
+  at: Timestamp;
+  action: AllocationAction;
+  /** An allocation snapshot; for a merge `{ target, merged: [...] }`. */
+  before: unknown;
+  /** An allocation snapshot; for a split `{ kept, new }`. */
+  after: unknown;
+}
+export type SplitRequest = { kind: "at"; at: Timestamp } | { kind: "slices"; slices: Slice[] };
+
 export function errorMessage(err: unknown): string {
   if (typeof err === "object" && err !== null && "message" in err) {
     return String((err as CommandError).message);
@@ -710,6 +733,43 @@ export const api = {
     invoke<number>("reject_suggestion", { date, suggestionId }),
   /** Deletes a draft or rejected entry (undo). Approved entries are refused. */
   deleteAllocation: (allocationId: number) => invoke<void>("delete_allocation", { allocationId }),
+  /** Sets a draft's project, category and note (all three; `null` clears one). */
+  editAllocation: (
+    allocationId: number,
+    projectId: number | null,
+    category: ActivityCategory | null,
+    note: string | null,
+  ) => invoke<void>("edit_allocation", { allocationId, projectId, category, note }),
+  /** Splits a draft at a time or by chosen ranges; resolves to the new entry's id. */
+  splitAllocation: (allocationId: number, split: SplitRequest) =>
+    invoke<number>("split_allocation", { allocationId, split }),
+  /** Merges drafts of the same day into `targetId`. */
+  mergeAllocations: (targetId: number, otherIds: number[]) =>
+    invoke<void>("merge_allocations", { targetId, otherIds }),
+  /** Approves drafts: all of them or none. */
+  approveAllocations: (allocationIds: number[]) => invoke<void>("approve_allocations", { allocationIds }),
+  /** Reopens an approved or rejected entry as a draft. */
+  reopenAllocation: (allocationId: number) => invoke<void>("reopen_allocation", { allocationId }),
+  /** Rejects a draft: its time returns to the suggestions. */
+  rejectAllocation: (allocationId: number) => invoke<void>("reject_allocation", { allocationId }),
+  allocationHistory: (allocationId: number) => invoke<AllocationEvent[]>("allocation_history", { allocationId }),
+  /** A draft from chosen activity or idle ranges; the backend reads them against the stored rows. */
+  allocateTime: (
+    date: string,
+    slices: Slice[],
+    projectId: number | null,
+    category: ActivityCategory | null,
+    note: string | null,
+  ) => invoke<number>("allocate_time", { date, slices, projectId, category, note }),
+  /** Time that was not observed; always reported apart from observed time. */
+  addUnobservedTime: (
+    date: string,
+    start: Timestamp,
+    end: Timestamp,
+    projectId: number | null,
+    category: ActivityCategory | null,
+    note: string | null,
+  ) => invoke<number>("add_unobserved_time", { date, start, end, projectId, category, note }),
 };
 
 export const events = {

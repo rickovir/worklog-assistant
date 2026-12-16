@@ -478,6 +478,25 @@ fn event(
     Ok(())
 }
 
+/// An id no allocation ever had. `allocations.id` is a plain rowid, which SQLite reuses
+/// after the highest row is deleted (a merge or an undo); the audit log keeps every id
+/// it named, so a new entry never inherits an old entry's history (Stage 9.6).
+fn next_id(tx: &Transaction<'_>) -> Result<AllocationId, StoreError> {
+    let max: i64 = tx
+        .query_row(
+            "SELECT max(coalesce((SELECT max(id) FROM allocations), 0),
+                        coalesce((SELECT max(allocation_id) FROM allocation_events), 0),
+                        coalesce((SELECT max(j.value) FROM allocation_events e,
+                                  json_each(e.related_ids) j), 0))",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(map_err)?;
+    max.checked_add(1)
+        .map(AllocationId)
+        .ok_or_else(|| invalid("no allocation id left"))
+}
+
 /// Writes an allocation's row, slices and evidence (replacing what was there).
 fn store(tx: &Transaction<'_>, a: &Allocation, insert: bool) -> Result<AllocationId, StoreError> {
     let basis = serde_json::to_string(&a.basis).map_err(|e| invalid(&e.to_string()))?;
@@ -500,15 +519,21 @@ fn store(tx: &Transaction<'_>, a: &Allocation, insert: bool) -> Result<Allocatio
         a.approved_at.map(to_millis),
     ];
     let id = if insert {
+        let id = next_id(tx)?;
         tx.execute(
             "INSERT INTO allocations (local_date, time_zone, utc_offset_minutes, project_id,
                  category, note, status, origin, suggestion_id, unobserved_start,
-                 unobserved_end, basis, engine_version, created_at, updated_at, approved_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
-            values,
+                 unobserved_end, basis, engine_version, created_at, updated_at, approved_at, id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+            rusqlite::params_from_iter(
+                values
+                    .iter()
+                    .copied()
+                    .chain(std::iter::once(&id.0 as &dyn rusqlite::ToSql)),
+            ),
         )
         .map_err(map_err)?;
-        AllocationId(tx.last_insert_rowid())
+        id
     } else {
         tx.execute(
             "UPDATE allocations SET local_date = ?1, time_zone = ?2, utc_offset_minutes = ?3,

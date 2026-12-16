@@ -1,23 +1,22 @@
-// Day review (ADR-0018, Stage 9.5): the selected day's suggested worklog entries, why
-// each was suggested and how sure it is, and your decisions. Accepting stores a draft
-// entry; rejecting keeps the time unallocated and marks the suggestion. Both can be
-// undone. Nothing is approved here, idle time is never treated as unproductive, and
-// recorded activity and the dashboard never change.
+// Day review (ADR-0018, Stages 9.5–9.6): the selected day's suggested worklog entries,
+// why each was suggested and how sure it is, and your entries. Accepting stores a draft
+// entry; rejecting keeps the time unallocated and marks the suggestion. Your entries are
+// edited, split, merged, approved and reopened in DayReviewEntries. Nothing is approved
+// without you, idle time is never treated as unproductive, and recorded activity and
+// the dashboard never change.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   api,
   errorMessage,
-  type AllocationChange,
-  type AllocationView,
   type Confidence,
   type DayReview,
   type Explanation,
   type Project,
-  type SuggestedCategory,
-  type SuggestedProject,
   type Suggestion,
 } from "../api";
 import { CATEGORY_LABEL } from "../lib/categories";
+import { categoryLabel, projectLabel, type Names } from "../lib/reviewLabels";
+import { DayReviewEntries } from "./DayReviewEntries";
 import { formatDuration, formatTime } from "../lib/format";
 
 const CONFIDENCE: Record<Confidence, { label: string; className: string }> = {
@@ -47,8 +46,6 @@ const EVIDENCE_KIND: Record<string, string> = {
   unapproval: "approval removed",
   review_comment: "review comment",
 };
-
-type Names = (id: number) => string;
 
 function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -103,37 +100,6 @@ export function explain(e: Explanation): string {
   }
 }
 
-function projectLabel(p: SuggestedProject, name: Names): string {
-  if (p.status === "resolved") return name(p.project);
-  if (p.status === "ambiguous") return `Ambiguous: ${p.projects.map(name).join(" or ")}`;
-  return "No project";
-}
-
-function categoryLabel(c: SuggestedCategory): string {
-  if (c.status === "suggested") return CATEGORY_LABEL[c.category];
-  if (c.status === "conflict") return `Conflict: ${c.categories.map((x) => CATEGORY_LABEL[x]).join(" or ")}`;
-  return "No category";
-}
-
-function changeLabel(c: AllocationChange, name: Names): string {
-  switch (c.code) {
-    case "sliceMissing":
-      return `Part of this time (${formatTime(c.slice.start)}–${formatTime(c.slice.end)}) is no longer in the activity log`;
-    case "sliceOutsideRow":
-      return `Part of this time (${formatTime(c.slice.start)}–${formatTime(c.slice.end)}) no longer matches the recorded activity`;
-    case "projectChanged":
-      return `The window now points at ${projectLabel(c.after, name)} (was ${projectLabel(c.before, name)})`;
-    case "categoryChanged":
-      return `Your rules now give ${categoryLabel(c.after)} (was ${categoryLabel(c.before)})`;
-    case "evidenceMissing":
-      return "A development event it refers to is no longer recorded";
-    case "evidenceNotSeenUpstream":
-      return "A development event it refers to is no longer returned by its provider (kept locally)";
-    case "evidenceUnavailable":
-      return "Development events could not be read to check";
-  }
-}
-
 function Badge({ confidence }: { confidence: Confidence }) {
   const c = CONFIDENCE[confidence];
   return (
@@ -176,8 +142,14 @@ function Lane({ label, bars, from, span }: { label: string; bars: Bar[]; from: n
 }
 
 function ReviewTimeline({ review }: { review: DayReview }) {
-  const span = review.observedSpan;
-  if (!span) return null;
+  // The axis covers the observed span and any time you added outside it.
+  const added = review.allocations.flatMap((v) => (v.allocation.unobserved ? [v.allocation.unobserved] : []));
+  const bounds = [...(review.observedSpan ? [review.observedSpan] : []), ...added];
+  if (bounds.length === 0) return null;
+  const span = {
+    start: bounds.reduce((m, b) => (Date.parse(b.start) < Date.parse(m) ? b.start : m), bounds[0].start),
+    end: bounds.reduce((m, b) => (Date.parse(b.end) > Date.parse(m) ? b.end : m), bounds[0].end),
+  };
   const from = new Date(span.start).getTime();
   const total = Math.max(1, new Date(span.end).getTime() - from);
   const range = (s: string, e: string) => `${formatTime(s)}–${formatTime(e)}`;
@@ -379,66 +351,6 @@ function SuggestionRow({
   );
 }
 
-function EntryRow({
-  view,
-  name,
-  busy,
-  onUndo,
-}: {
-  view: AllocationView;
-  name: Names;
-  busy: boolean;
-  onUndo: () => void;
-}) {
-  const a = view.allocation;
-  const times = a.unobserved
-    ? `${formatTime(a.unobserved.start)}–${formatTime(a.unobserved.end)}`
-    : a.slices.length > 0
-      ? `${formatTime(a.slices[0].start)}–${formatTime(a.slices[a.slices.length - 1].end)}`
-      : "";
-  const STATUS = { draft: "Draft", approved: "Approved", rejected: "Rejected" } as const;
-  return (
-    <li className="border-t border-slate-100 py-2" data-allocation={a.id}>
-      <div className="flex flex-wrap items-baseline gap-2">
-        <span className="whitespace-nowrap font-mono text-xs text-slate-500">{times}</span>
-        <span className="font-medium">{formatDuration(view.observedMs + view.unobservedMs)}</span>
-        <span>{a.project !== null ? name(a.project) : "No project"}</span>
-        <span className="text-slate-500">·</span>
-        <span>{a.category ? CATEGORY_LABEL[a.category] : "No category"}</span>
-        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-700" data-status={a.status}>
-          {STATUS[a.status]}
-        </span>
-        {a.origin === "unobserved_manual" && (
-          <span className="rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-800">Not observed</span>
-        )}
-        {a.origin === "suggestion_edited" && <span className="text-xs text-slate-500">(suggestion, edited)</span>}
-        {a.status !== "approved" && (
-          <button
-            type="button"
-            className="rounded border border-slate-300 px-2 py-0.5 text-xs"
-            disabled={busy}
-            onClick={onUndo}
-          >
-            {a.status === "draft" ? "Undo" : "Undo rejection"}
-          </button>
-        )}
-      </div>
-      {a.note && <p className="mt-1 text-xs text-slate-600">{a.note}</p>}
-      {view.changes.length > 0 && (
-        <ul
-          className={`mt-1 list-disc pl-5 text-xs ${view.orphaned ? "text-rose-700" : "text-amber-800"}`}
-          data-changes
-        >
-          <li className="list-none -ml-5 font-medium">Changed since you decided (your entry is unchanged):</li>
-          {view.changes.map((c, i) => (
-            <li key={i}>{changeLabel(c, name)}</li>
-          ))}
-        </ul>
-      )}
-    </li>
-  );
-}
-
 // ----- the panel ----------------------------------------------------------------------
 
 export function DayReviewPanel({
@@ -474,14 +386,18 @@ export function DayReviewPanel({
   }, [open, refresh, refreshKey]);
 
   const act = useCallback(
-    async (change: () => Promise<unknown>) => {
+    /** Runs a change and reloads the day; resolves to whether the change was stored. */
+    async (change: () => Promise<unknown>): Promise<boolean> => {
       setBusy(true);
+      let stored = true;
       try {
         await change();
       } catch (err) {
+        stored = false;
         onError(errorMessage(err));
       }
       await refresh();
+      return stored;
     },
     [onError, refresh],
   );
@@ -505,7 +421,6 @@ export function DayReviewPanel({
   const pending = review?.suggestions.filter((s) => !s.rejected) ?? [];
   const rejected = review?.suggestions.filter((s) => s.rejected) ?? [];
   const shown = showRejected ? [...pending, ...rejected] : pending;
-  const entries = (review?.allocations ?? []).filter((v) => showRejected || v.allocation.status !== "rejected");
 
   return (
     <details
@@ -515,9 +430,9 @@ export function DayReviewPanel({
       <summary className="cursor-pointer font-semibold">Day review</summary>
       <p className="mt-1 text-xs text-slate-500">
         Suggested worklog entries for {date}, built from your windows, your projects and category rules, and your own
-        development events. Accepting stores a draft entry; rejecting keeps the time unallocated. Both can be undone.
-        Idle time is shown, never counted as unproductive; nothing is approved here, and recorded activity and the
-        dashboard never change.
+        development events. Accepting stores a draft entry; rejecting keeps the time unallocated. Edit, split, merge
+        and approve your entries below; every change is kept in the entry’s history. Idle time is shown, never counted
+        as unproductive; nothing is approved without you, and recorded activity and the dashboard never change.
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
         <button
@@ -588,19 +503,15 @@ export function DayReviewPanel({
             ))}
           </ul>
 
-          <h3 className="mt-4 text-sm font-semibold">Your entries ({entries.length})</h3>
-          {entries.length === 0 && <p className="mt-1 text-xs text-slate-500">No entries for this day yet.</p>}
-          <ul className="mt-1">
-            {entries.map((v) => (
-              <EntryRow
-                key={v.allocation.id}
-                view={v}
-                name={name}
-                busy={busy}
-                onUndo={() => void act(() => api.deleteAllocation(v.allocation.id))}
-              />
-            ))}
-          </ul>
+          <DayReviewEntries
+            review={review}
+            date={date}
+            projects={projects}
+            name={name}
+            busy={busy}
+            act={act}
+            showRejected={showRejected}
+          />
         </>
       )}
     </details>
