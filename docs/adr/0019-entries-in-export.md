@@ -1,6 +1,6 @@
 # ADR-0019: Approved entries in the JSON export (schema 1.1)
 
-- Status: Accepted (Stages 10.1, 10.2 and 10.3 implemented)
+- Status: Accepted (Stages 10.1, 10.2, 10.3 and 10.4 implemented)
 - Date: 2026-12-16
 - Builds on: ADR-0007 (JSON export contract), ADR-0018 (time correlation)
 - Proposal: `docs/proposals/phase-4-stage-10-entries-in-export.md` (decisions A–G as

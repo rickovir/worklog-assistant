@@ -54,7 +54,7 @@ export function ExportPanel({
     setBusy(true);
     setOutcome(null);
     try {
-      const result = await api.exportJson(from, to);
+      const result = await api.exportJson(from, to, false);
       // `null`: the Save dialog was cancelled; nothing to report.
       if (result) setOutcome({ kind: "saved", result });
     } catch (e) {

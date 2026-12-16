@@ -135,6 +135,14 @@ export interface ExportResult {
   dayCount: number;
   sessionCount: number;
   activityCount: number;
+  /** "1.0", or "1.1" when approved entries were included. */
+  schemaVersion: string;
+  /** Approved entries written (0 without entries). */
+  entryCount: number;
+  /** Entries still in draft in the exported days: counted, not written (0 without entries). */
+  draftCount: number;
+  /** Approved entries written with a change since you decided (0 without entries). */
+  changedCount: number;
 }
 
 /** Shape of every rejected command. */
@@ -645,9 +653,11 @@ export const api = {
   /**
    * Exports local dates `startDate..=endDate` ("YYYY-MM-DD", at most 31 days) to a JSON
    * file chosen in the native Save dialog. Resolves to `null` when the dialog is cancelled.
+   * With `includeEntries` the file also holds your approved entries (schema 1.1);
+   * without it the file is schema 1.0.
    */
-  exportJson: (startDate: string, endDate: string) =>
-    invoke<ExportResult | null>("export_json", { startDate, endDate }),
+  exportJson: (startDate: string, endDate: string, includeEntries: boolean) =>
+    invoke<ExportResult | null>("export_json", { startDate, endDate, includeEntries }),
   takeRecoveredSessions: () => invoke<TrackingSession[]>("take_recovered_sessions"),
   getPrivacySettings: () => invoke<PrivacyPolicy>("get_privacy_settings"),
   setTitleMode: (mode: TitleCaptureMode) => invoke<PrivacyPolicy>("set_title_mode", { mode }),
