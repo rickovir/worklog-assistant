@@ -302,9 +302,10 @@ is all or nothing): a slice lies inside the local day and inside its row, its se
 not running, and draft and approved slices of one row never overlap; unobserved time
 never overlaps a recorded activity or idle period, another unobserved entry, or a
 running session; approved entries cannot be changed or deleted until reopened; the
-project exists and is not archived. Rejected entries take no time. Nothing in these
-tables is exported (JSON Export v1.0 is unchanged), and the activity, idle, session and
-evidence rows are only read.
+project exists and is not archived. Rejected entries take no time. JSON Export 1.0 is
+unchanged; an export with entries (schema 1.1, ADR-0019) only reads these tables (see
+[Read queries for reports](#read-queries-for-reports)), and the activity, idle, session
+and evidence rows are only read.
 
 ## Invariants
 
@@ -362,6 +363,30 @@ The segment queries use `ix_activities_session_start` and `ix_idle_periods_sessi
 (checked by a test with `EXPLAIN QUERY PLAN`). Activities have the current privacy policy
 re-applied. Clipping to the day and all totals are computed in `worklog_core::reporting`,
 not in SQL, so rules added later hide rows before they are counted.
+
+The SQL of these reads lives in helpers that take a connection and open no transaction
+of their own (`record_snapshot_in`, `records_in`, `privacy_policy_in`, and for the Day
+review `allocations_touching_in`, the category rules, `current_evidence_between_in` and
+`projects_in`), so several of them can share one outer read transaction
+(`SqliteStore::read_snapshot`, a deferred transaction: with WAL the first read fixes the
+snapshot and never blocks the writer). `export_snapshot` and `day_review_data` each run
+in one such transaction. Window-context and evidence-project resolution read on the
+store's own connection, which is the same connection, so they are inside it too.
+
+**Export with entries (ADR-0019, Stage 10.2).** `SqliteStore::entries_snapshot(days)`
+reads, in **one** read transaction, for the resolved day windows of an export:
+
+| Read | Condition |
+|---|---|
+| Records and privacy policy | As `export_snapshot` for `[first day start, last day end)` |
+| Allocations | `local_date` is one of the days (`ix_allocations_date`), any status, by date and id, with their slices and linked evidence uids |
+| Change codes | Per allocation, `SliceReader::changes` over the Day review inputs of its `local_date`: the rows overlapping that day, their window contexts, the category rules and your evidence from the day's start to 30 minutes after its end (unreadable evidence gives `evidenceUnavailable`, as in the Day review) |
+| Evidence kinds | For each linked uid: from your evidence markers, else `evidence_items.kind` (append-only); left out when unreadable (the exporter writes `unknown`) |
+| Projects | Every project: id, name, archived (never the description); the exporter writes only those an exported entry uses |
+
+Nothing is written, and on a read-only connection nothing can be. No schema change:
+the schema stays at version 9. Measured in a release build: 31 days of 5,000 rows and
+10 approved entries each (155,000 rows) read in about 0.33 s.
 
 ## Inspecting the database
 

@@ -1550,17 +1550,7 @@ impl SqliteStore {
         start: DateTime<Utc>,
         end: DateTime<Utc>,
     ) -> Result<Vec<StoredEvidence>, StoreError> {
-        let mut stmt = self
-            .conn
-            .prepare(&format!(
-                "{STORED_SELECT} WHERE r.occurred_at >= ?1 AND r.occurred_at < ?2
-                 ORDER BY r.occurred_at, r.id"
-            ))
-            .map_err(map_err)?;
-        let rows = stmt
-            .query_map(params![to_millis(start), to_millis(end)], stored_from_row)
-            .map_err(map_err)?;
-        rows.collect::<Result<_, _>>().map_err(map_err)
+        current_evidence_between_in(&self.conn, start, end)
     }
 
     /// Where a commit was seen.
@@ -1596,4 +1586,46 @@ impl SqliteStore {
         }
         Ok(sightings)
     }
+}
+
+/// [`SqliteStore::current_evidence_between`] on `conn`, without a transaction of its own.
+pub(crate) fn current_evidence_between_in(
+    conn: &Connection,
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+) -> Result<Vec<StoredEvidence>, StoreError> {
+    let mut stmt = conn
+        .prepare(&format!(
+            "{STORED_SELECT} WHERE r.occurred_at >= ?1 AND r.occurred_at < ?2
+             ORDER BY r.occurred_at, r.id"
+        ))
+        .map_err(map_err)?;
+    let rows = stmt
+        .query_map(params![to_millis(start), to_millis(end)], stored_from_row)
+        .map_err(map_err)?;
+    rows.collect::<Result<_, _>>().map_err(map_err)
+}
+
+/// The kind of each stored evidence item among `uids`, on `conn` without a transaction
+/// of its own. Uids that are not stored are left out.
+pub(crate) fn evidence_kinds_in(
+    conn: &Connection,
+    uids: &[EvidenceUid],
+) -> Result<Vec<(EvidenceUid, EvidenceKind)>, StoreError> {
+    let mut stmt = conn
+        .prepare_cached("SELECT kind FROM evidence_items WHERE uid = ?1")
+        .map_err(map_err)?;
+    let mut out = Vec::with_capacity(uids.len());
+    for uid in uids {
+        let kind = stmt
+            .query_row([uid.as_str()], |row| {
+                parse_text::<EvidenceKind>(&row.get::<_, String>(0)?)
+            })
+            .optional()
+            .map_err(map_err)?;
+        if let Some(kind) = kind {
+            out.push((uid.clone(), kind));
+        }
+    }
+    Ok(out)
 }

@@ -4,12 +4,18 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use worklog_core::{DayRecords, DayWindow, StoreError};
+use rusqlite::Connection;
+use worklog_core::{Activity, DayRecords, DayWindow, PrivacyPolicy, StoreError};
 use worklog_correlation::{Allocation, CategoryRule, EVIDENCE_WINDOW_AFTER, EvidenceMarker};
 use worklog_evidence::{
     EvidenceUid, ProjectResolution, UpstreamStatus, WindowActivityEvidence, WindowContext,
+    WindowContextResolver,
 };
 
+use crate::allocations::allocations_touching_in;
+use crate::category_rules::rules;
+use crate::evidence::current_evidence_between_in;
+use crate::reporting::record_snapshot_in;
 use crate::store::SqliteStore;
 
 /// What [`worklog_correlation::build_day_review`] needs for one day.
@@ -29,48 +35,63 @@ pub struct DayReviewData {
 }
 
 impl SqliteStore {
-    /// Reads the day review inputs for `day`.
+    /// Reads the day review inputs for `day`, all in one read transaction.
     ///
     /// # Errors
     /// [`StoreError`] on backend failure of the activity rows, mappings, rules or
     /// decisions. Evidence failures do not fail the read: they give `evidence: None`.
     pub fn day_review_data(&self, day: &DayWindow) -> Result<DayReviewData, StoreError> {
+        self.read_snapshot(|conn| self.day_review_data_in(conn, day))
+    }
+
+    /// [`Self::day_review_data`] on `conn` (this store's connection or its open
+    /// transaction), without a transaction of its own.
+    pub(crate) fn day_review_data_in(
+        &self,
+        conn: &Connection,
+        day: &DayWindow,
+    ) -> Result<DayReviewData, StoreError> {
         let (start, end) = (day.start, day.end);
-        let snapshot = self.export_snapshot(start, end)?;
+        let snapshot = record_snapshot_in(conn, start, end)?;
         let resolver = self.window_context_resolver()?;
-        let contexts = snapshot
-            .records
-            .activities
-            .iter()
-            .map(|activity| {
-                let evidence =
-                    WindowActivityEvidence::from_stored(&snapshot.policy, activity.clone());
-                resolver.resolve(&evidence, evidence.activity_id())
-            })
-            .collect();
-        let evidence = match self.evidence_markers(start, end + EVIDENCE_WINDOW_AFTER) {
+        let contexts = contexts_of(&snapshot.policy, &snapshot.records.activities, &resolver);
+        let evidence = self.evidence_or_unavailable(conn, start, end + EVIDENCE_WINDOW_AFTER);
+        Ok(DayReviewData {
+            records: snapshot.records,
+            contexts,
+            rules: rules(conn)?,
+            evidence,
+            allocations: allocations_touching_in(conn, day)?,
+        })
+    }
+
+    /// Your evidence of `[start, end)` ([`Self::evidence_markers_in`]), or `None` when
+    /// it could not be read: the review is then shown without it.
+    pub(crate) fn evidence_or_unavailable(
+        &self,
+        conn: &Connection,
+        start: DateTime<Utc>,
+        end: DateTime<Utc>,
+    ) -> Option<Vec<EvidenceMarker>> {
+        match self.evidence_markers_in(conn, start, end) {
             Ok(markers) => Some(markers),
             Err(err) => {
                 tracing::warn!(error = %err, "evidence unavailable for the day review");
                 None
             }
-        };
-        Ok(DayReviewData {
-            records: snapshot.records,
-            contexts,
-            rules: self.category_rules()?,
-            evidence,
-            allocations: self.allocations_touching(day)?,
-        })
+        }
     }
 
-    /// Your current evidence that occurred in `[start, end)`, with its project.
-    fn evidence_markers(
+    /// Your current evidence that occurred in `[start, end)`, with its project. Project
+    /// resolution reads on `self.conn`, the connection `conn` belongs to, so it is part
+    /// of the same transaction.
+    fn evidence_markers_in(
         &self,
+        conn: &Connection,
         start: DateTime<Utc>,
         end: DateTime<Utc>,
     ) -> Result<Vec<EvidenceMarker>, StoreError> {
-        let stored = self.current_evidence_between(start, end)?;
+        let stored = current_evidence_between_in(conn, start, end)?;
         if stored.is_empty() {
             return Ok(Vec::new());
         }
@@ -96,4 +117,19 @@ impl SqliteStore {
             })
             .collect())
     }
+}
+
+/// The window context of each activity (ADR-0017), in the order of `activities`.
+pub(crate) fn contexts_of(
+    policy: &PrivacyPolicy,
+    activities: &[Activity],
+    resolver: &WindowContextResolver,
+) -> Vec<WindowContext> {
+    activities
+        .iter()
+        .map(|activity| {
+            let evidence = WindowActivityEvidence::from_stored(policy, activity.clone());
+            resolver.resolve(&evidence, evidence.activity_id())
+        })
+        .collect()
 }

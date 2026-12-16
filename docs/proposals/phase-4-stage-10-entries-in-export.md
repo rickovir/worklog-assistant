@@ -1,7 +1,7 @@
 # Worklog Assistant – Phase 4 Stage 10 (approved entries in the JSON export) proposal
 
-- Status: Approved (decisions A–G as proposed); Stage 10.1 implemented. Contract:
-  ADR-0019.
+- Status: Approved (decisions A–G as proposed); Stages 10.1 and 10.2 implemented.
+  Contract: ADR-0019.
 - Date: 2026-12-16
 - Scope: add your **approved** Day review entries (ADR-0018 allocations) to the JSON
   export as schema version **1.1**, keeping 1.0 unchanged and still producible. Includes

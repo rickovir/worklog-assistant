@@ -1,6 +1,6 @@
 # ADR-0019: Approved entries in the JSON export (schema 1.1)
 
-- Status: Accepted (Stage 10.1 implemented)
+- Status: Accepted (Stages 10.1 and 10.2 implemented)
 - Date: 2026-12-16
 - Builds on: ADR-0007 (JSON export contract), ADR-0018 (time correlation)
 - Proposal: `docs/proposals/phase-4-stage-10-entries-in-export.md` (decisions A–G as
@@ -69,6 +69,13 @@ observed.
   pure) for the input types. The caller computes change codes with the Day review's
   `SliceReader` and passes them in; the exporter does no reading or interpretation of
   its own.
+- `worklog-storage` reads everything an export with entries needs in one read
+  transaction (`SqliteStore::entries_snapshot(days)`: records, policy, allocations of
+  the exported dates, their change codes, linked evidence kinds, projects). It computes
+  the change codes itself, with the same `SliceReader` over the same per-day inputs as
+  the Day review, and returns its own `EntriesSnapshot` type: storage does not depend on
+  `worklog-exporter` (which already uses storage in its tests), and the caller moves the
+  fields into `EntryInput`.
 
 ### Privacy
 

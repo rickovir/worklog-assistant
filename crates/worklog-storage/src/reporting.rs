@@ -10,7 +10,9 @@ use worklog_core::{
 
 use crate::connection::map_err;
 use crate::convert::{from_millis, parse_text, to_millis};
-use crate::store::{SESSION_SELECT, SqliteStore, activity_from_row, session_from_row};
+use crate::store::{
+    SESSION_SELECT, SqliteStore, activity_from_row, privacy_policy_in, session_from_row,
+};
 
 /// Sessions overlapping `[?1, ?2)`: they start before the window ends and end after it
 /// starts. Zero-length sessions inside the window are included, and so is any active
@@ -91,46 +93,76 @@ impl SqliteStore {
         start: DateTime<Utc>,
         end: DateTime<Utc>,
     ) -> Result<RecordSnapshot, StoreError> {
-        let (start, end) = (to_millis(start), to_millis(end));
-        // A deferred transaction: with WAL, the first read fixes the snapshot and never
-        // blocks the writer.
-        let tx = self.conn.unchecked_transaction().map_err(map_err)?;
-        let policy = self.load_privacy_policy()?;
-        let sessions = query_sessions(&tx, start, end)?;
-        let activities = {
-            let mut stmt = tx.prepare(&activities_sql()).map_err(map_err)?;
-            let rows = stmt
-                .query_map([start, end], activity_from_row)
-                .map_err(map_err)?;
-            rows.map(|row| row.map(|a| policy.filter_stored(a)))
-                .collect::<Result<Vec<Activity>, _>>()
-                .map_err(map_err)?
-        };
-        let idle_periods = {
-            let mut stmt = tx.prepare(&idle_periods_sql()).map_err(map_err)?;
-            let rows = stmt
-                .query_map([start, end], |row| {
-                    Ok(IdlePeriod {
-                        id: IdlePeriodId(row.get(0)?),
-                        session_id: SessionId(row.get(1)?),
-                        started_at: from_millis(row.get(2)?)?,
-                        ended_at: from_millis(row.get(3)?)?,
-                        reason: parse_text(&row.get::<_, String>(4)?)?,
-                    })
-                })
-                .map_err(map_err)?;
-            rows.collect::<Result<Vec<_>, _>>().map_err(map_err)?
-        };
-        tx.commit().map_err(map_err)?;
-        Ok(RecordSnapshot {
-            records: DayRecords {
-                sessions,
-                activities,
-                idle_periods,
-            },
-            policy,
-        })
+        self.read_snapshot(|conn| record_snapshot_in(conn, start, end))
     }
+
+    /// Runs `read` in one deferred read transaction on this store's connection and
+    /// returns what it read. With WAL the first read fixes the snapshot and never blocks
+    /// the writer, so everything `read` reads (on the connection it is given, or on
+    /// `self.conn`, which is the same connection) is one consistent state. Not
+    /// reentrant: `read` must not start a transaction of its own.
+    pub(crate) fn read_snapshot<T>(
+        &self,
+        read: impl FnOnce(&Connection) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        let tx = self.conn.unchecked_transaction().map_err(map_err)?;
+        let value = read(&tx)?;
+        tx.commit().map_err(map_err)?;
+        Ok(value)
+    }
+}
+
+/// The privacy policy and the rows overlapping the UTC window `[start, end)`, read on
+/// `conn` without a transaction of its own (the caller provides one).
+pub(crate) fn record_snapshot_in(
+    conn: &Connection,
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+) -> Result<RecordSnapshot, StoreError> {
+    let policy = privacy_policy_in(conn)?;
+    let records = records_in(conn, &policy, start, end)?;
+    Ok(RecordSnapshot { records, policy })
+}
+
+/// Sessions, activities (with `policy` re-applied) and idle periods overlapping the UTC
+/// window `[start, end)`, read on `conn` without a transaction of its own.
+pub(crate) fn records_in(
+    conn: &Connection,
+    policy: &PrivacyPolicy,
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+) -> Result<DayRecords, StoreError> {
+    let (start, end) = (to_millis(start), to_millis(end));
+    let sessions = query_sessions(conn, start, end)?;
+    let activities = {
+        let mut stmt = conn.prepare_cached(&activities_sql()).map_err(map_err)?;
+        let rows = stmt
+            .query_map([start, end], activity_from_row)
+            .map_err(map_err)?;
+        rows.map(|row| row.map(|a| policy.filter_stored(a)))
+            .collect::<Result<Vec<Activity>, _>>()
+            .map_err(map_err)?
+    };
+    let idle_periods = {
+        let mut stmt = conn.prepare_cached(&idle_periods_sql()).map_err(map_err)?;
+        let rows = stmt
+            .query_map([start, end], |row| {
+                Ok(IdlePeriod {
+                    id: IdlePeriodId(row.get(0)?),
+                    session_id: SessionId(row.get(1)?),
+                    started_at: from_millis(row.get(2)?)?,
+                    ended_at: from_millis(row.get(3)?)?,
+                    reason: parse_text(&row.get::<_, String>(4)?)?,
+                })
+            })
+            .map_err(map_err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(map_err)?
+    };
+    Ok(DayRecords {
+        sessions,
+        activities,
+        idle_periods,
+    })
 }
 
 /// Records of a UTC window and the privacy policy applied to them, from one read
@@ -149,7 +181,7 @@ fn query_sessions(
     end: i64,
 ) -> Result<Vec<TrackingSession>, StoreError> {
     let mut stmt = conn
-        .prepare(&format!(
+        .prepare_cached(&format!(
             "{SESSION_SELECT} WHERE {SESSION_OVERLAP} ORDER BY started_at, id"
         ))
         .map_err(map_err)?;

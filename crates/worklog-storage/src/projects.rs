@@ -203,6 +203,17 @@ pub struct ProjectEvidenceCounts {
     pub unresolved: u64,
 }
 
+/// [`SqliteStore::projects`] on `conn`, without a transaction of its own.
+pub(crate) fn projects_in(conn: &Connection) -> Result<Vec<StoredProject>, StoreError> {
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT {PROJECT_COLUMNS} FROM projects ORDER BY name COLLATE NOCASE, id"
+        ))
+        .map_err(map_err)?;
+    let rows = stmt.query_map([], project_from_row).map_err(map_err)?;
+    rows.collect::<Result<_, _>>().map_err(map_err)
+}
+
 fn project_from_row(row: &Row<'_>) -> rusqlite::Result<StoredProject> {
     Ok(StoredProject {
         id: ProjectId(row.get(0)?),
@@ -509,14 +520,7 @@ impl SqliteStore {
     /// # Errors
     /// [`StoreError`] on backend failure or invalid stored data.
     pub fn projects(&self) -> Result<Vec<StoredProject>, StoreError> {
-        let mut stmt = self
-            .conn
-            .prepare(&format!(
-                "SELECT {PROJECT_COLUMNS} FROM projects ORDER BY name COLLATE NOCASE, id"
-            ))
-            .map_err(map_err)?;
-        let rows = stmt.query_map([], project_from_row).map_err(map_err)?;
-        rows.collect::<Result<_, _>>().map_err(map_err)
+        projects_in(&self.conn)
     }
 
     /// One project.

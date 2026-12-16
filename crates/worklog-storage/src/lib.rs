@@ -16,6 +16,7 @@ mod convert;
 mod day_decisions;
 mod day_review;
 mod evidence;
+mod export_entries;
 mod git_collector;
 mod migrations;
 mod projects;
@@ -36,6 +37,8 @@ mod day_decision_tests;
 mod day_review_tests;
 #[cfg(test)]
 mod evidence_tests;
+#[cfg(test)]
+mod export_entries_tests;
 #[cfg(test)]
 mod git_collector_tests;
 #[cfg(test)]
@@ -60,6 +63,7 @@ pub use evidence::{
     PurgeSummary, RecordOutcome, RemoteRepositoryId, StoredEvidence, StoredLocalClone,
     StoredRemoteRepository, SyncRun,
 };
+pub use export_entries::{EntriesSnapshot, EntryProject};
 pub use git_collector::{
     ConfiguredPath, GitRepositoryState, GitRepositoryStatus, HeadState, StoredGitIdentity,
 };

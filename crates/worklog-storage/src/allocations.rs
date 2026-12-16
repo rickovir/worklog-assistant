@@ -604,6 +604,70 @@ fn allocation_write<T>(
     }
 }
 
+/// [`SqliteStore::allocations_touching`] on `conn`, without a transaction of its own.
+pub(crate) fn allocations_touching_in(
+    conn: &Connection,
+    day: &DayWindow,
+) -> Result<Vec<Allocation>, StoreError> {
+    let (start, end) = (to_millis(day.start), to_millis(day.end));
+    let mut stmt = conn
+        .prepare_cached(
+            "SELECT id FROM allocations
+             WHERE local_date = ?1
+                OR id IN (SELECT allocation_id FROM allocation_slices
+                          WHERE start_ms < ?3 AND end_ms > ?2)
+                OR (unobserved_start < ?3 AND unobserved_end > ?2)
+             ORDER BY id",
+        )
+        .map_err(map_err)?;
+    let ids = stmt
+        .query_map(
+            params![day.date.format("%Y-%m-%d").to_string(), start, end],
+            |r| r.get::<_, i64>(0),
+        )
+        .map_err(map_err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(map_err)?;
+    load_all(conn, ids)
+}
+
+/// Allocations whose `local_date` is in `[first, last]`, any status, by date and id, on
+/// `conn` without a transaction of its own.
+pub(crate) fn allocations_dated_in(
+    conn: &Connection,
+    first: NaiveDate,
+    last: NaiveDate,
+) -> Result<Vec<Allocation>, StoreError> {
+    let mut stmt = conn
+        .prepare_cached(
+            "SELECT id FROM allocations WHERE local_date >= ?1 AND local_date <= ?2
+             ORDER BY local_date, id",
+        )
+        .map_err(map_err)?;
+    let ids = stmt
+        .query_map(
+            params![
+                first.format("%Y-%m-%d").to_string(),
+                last.format("%Y-%m-%d").to_string()
+            ],
+            |r| r.get::<_, i64>(0),
+        )
+        .map_err(map_err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(map_err)?;
+    load_all(conn, ids)
+}
+
+fn load_all(conn: &Connection, ids: Vec<i64>) -> Result<Vec<Allocation>, StoreError> {
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(a) = load(conn, AllocationId(id))? {
+            out.push(a);
+        }
+    }
+    Ok(out)
+}
+
 /// The evidence of a part: the stored references its slices' readings still link.
 fn evidence_for(all: &[EvidenceUid], basis: &AllocationBasis) -> Vec<EvidenceUid> {
     all.iter()
@@ -632,33 +696,7 @@ impl SqliteStore {
     /// # Errors
     /// [`StoreError`] on backend failure or invalid stored data.
     pub fn allocations_touching(&self, day: &DayWindow) -> Result<Vec<Allocation>, StoreError> {
-        let (start, end) = (to_millis(day.start), to_millis(day.end));
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT id FROM allocations
-                 WHERE local_date = ?1
-                    OR id IN (SELECT allocation_id FROM allocation_slices
-                              WHERE start_ms < ?3 AND end_ms > ?2)
-                    OR (unobserved_start < ?3 AND unobserved_end > ?2)
-                 ORDER BY id",
-            )
-            .map_err(map_err)?;
-        let ids = stmt
-            .query_map(
-                params![day.date.format("%Y-%m-%d").to_string(), start, end],
-                |r| r.get::<_, i64>(0),
-            )
-            .map_err(map_err)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(map_err)?;
-        let mut out = Vec::with_capacity(ids.len());
-        for id in ids {
-            if let Some(a) = load(&self.conn, AllocationId(id))? {
-                out.push(a);
-            }
-        }
-        Ok(out)
+        allocations_touching_in(&self.conn, day)
     }
 
     /// Allocations of a project (any status).

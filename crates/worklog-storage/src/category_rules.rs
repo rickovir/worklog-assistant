@@ -39,7 +39,7 @@ fn invalid(what: &str) -> StoreError {
     StoreError::InvalidData(format!("activity_category_rules: {what}"))
 }
 
-fn rules(conn: &Connection) -> Result<Vec<CategoryRule>, StoreError> {
+pub(crate) fn rules(conn: &Connection) -> Result<Vec<CategoryRule>, StoreError> {
     let mut stmt = conn
         .prepare(&format!("{SELECT} ORDER BY id"))
         .map_err(map_err)?;

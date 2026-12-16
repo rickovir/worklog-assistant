@@ -260,36 +260,7 @@ impl SqliteStore {
     // ----- privacy --------------------------------------------------------------------
 
     pub(crate) fn load_privacy_policy(&self) -> Result<PrivacyPolicy, StoreError> {
-        let title_mode = self
-            .conn
-            .query_row(
-                "SELECT value FROM settings WHERE key = ?1",
-                [TITLE_MODE_KEY],
-                |row| parse_text::<TitleCaptureMode>(&row.get::<_, String>(0)?),
-            )
-            .optional()
-            .map_err(map_err)?
-            .unwrap_or_default();
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT id, match_kind, pattern, action, enabled FROM privacy_rules ORDER BY id",
-            )
-            .map_err(map_err)?;
-        let rules = stmt
-            .query_map([], |row| {
-                Ok(PrivacyRule {
-                    id: Some(PrivacyRuleId(row.get(0)?)),
-                    match_kind: parse_text(&row.get::<_, String>(1)?)?,
-                    pattern: row.get(2)?,
-                    action: parse_text(&row.get::<_, String>(3)?)?,
-                    enabled: row.get(4)?,
-                })
-            })
-            .map_err(map_err)?
-            .collect::<Result<_, _>>()
-            .map_err(map_err)?;
-        Ok(PrivacyPolicy { title_mode, rules })
+        privacy_policy_in(&self.conn)
     }
 
     /// Stores a new privacy rule and returns it with its id.
@@ -568,6 +539,37 @@ fn expect_one(changed: usize, entity: &'static str, id: i64) -> Result<(), Store
     } else {
         Err(StoreError::NotFound { entity, id })
     }
+}
+
+/// The privacy policy as stored: title mode and rules. Reads on `conn` (a store's
+/// connection or a transaction of it), so it can be part of a larger read.
+pub(crate) fn privacy_policy_in(conn: &Connection) -> Result<PrivacyPolicy, StoreError> {
+    let title_mode = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [TITLE_MODE_KEY],
+            |row| parse_text::<TitleCaptureMode>(&row.get::<_, String>(0)?),
+        )
+        .optional()
+        .map_err(map_err)?
+        .unwrap_or_default();
+    let mut stmt = conn
+        .prepare("SELECT id, match_kind, pattern, action, enabled FROM privacy_rules ORDER BY id")
+        .map_err(map_err)?;
+    let rules = stmt
+        .query_map([], |row| {
+            Ok(PrivacyRule {
+                id: Some(PrivacyRuleId(row.get(0)?)),
+                match_kind: parse_text(&row.get::<_, String>(1)?)?,
+                pattern: row.get(2)?,
+                action: parse_text(&row.get::<_, String>(3)?)?,
+                enabled: row.get(4)?,
+            })
+        })
+        .map_err(map_err)?
+        .collect::<Result<_, _>>()
+        .map_err(map_err)?;
+    Ok(PrivacyPolicy { title_mode, rules })
 }
 
 #[cfg(test)]
