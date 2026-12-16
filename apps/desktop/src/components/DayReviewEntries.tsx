@@ -3,7 +3,9 @@
 // reject and reopen, make entries from chosen activity or idle time, and add time that
 // was not observed. Every change is validated by the backend in one transaction and
 // written to the entry's history, shown here as readable differences. Time that was
-// not observed is always listed and totalled apart from observed time.
+// not observed is always listed and totalled apart from observed time. Approving an
+// entry that changed since you decided asks first (ADR-0019, Stage 10.5), because
+// approved entries are what the JSON export carries.
 import { useEffect, useMemo, useState } from "react";
 import {
   api,
@@ -416,6 +418,72 @@ function HistoryDrawer({ a, name, onClose }: { a: Allocation; name: Names; onClo
   );
 }
 
+// ----- approving changed entries ------------------------------------------------------
+
+/**
+ * Inline confirmation before approving entries that changed since you decided. Lists the
+ * changes in the entry list's own words; only "Approve anyway" approves.
+ */
+function ApproveWarning({
+  changed,
+  total,
+  name,
+  busy,
+  onConfirm,
+  onCancel,
+}: {
+  changed: AllocationView[];
+  total: number;
+  name: Names;
+  busy: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const one = total === 1;
+  return (
+    <div
+      role="alertdialog"
+      aria-label="Approve changed entries"
+      className="mt-2 rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900"
+      data-approve-warning
+    >
+      <p className="font-medium">
+        {total === 1
+          ? "This entry changed since you decided:"
+          : `${changed.length} of the ${total} entries changed since you decided:`}
+      </p>
+      <ul className="mt-1 space-y-1">
+        {changed.map((v) => (
+          <li key={v.allocation.id}>
+            {total > 1 && (
+              <span className="font-mono">
+                #{v.allocation.id} {span(v.allocation)}
+              </span>
+            )}
+            <ul className="list-disc pl-5">
+              {v.changes.map((c, i) => (
+                <li key={i}>{changeLabel(c, name)}</li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1">
+        Approving keeps {one ? "the entry" : "these entries"} as {one ? "it is" : "they are"}, and approved entries
+        are what the JSON export contains.
+      </p>
+      <div className="mt-2 flex gap-2">
+        <button type="button" className={PRIMARY} disabled={busy} onClick={onConfirm}>
+          Approve anyway
+        </button>
+        <button type="button" className={BUTTON} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // ----- one entry ----------------------------------------------------------------------
 
 function EntryRow({
@@ -441,7 +509,9 @@ function EntryRow({
 }) {
   const a = view.allocation;
   const [editor, setEditor] = useState<"edit" | "split" | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const draft = a.status === "draft";
+  const approve = () => void act(() => api.approveAllocations([a.id])).then(() => setConfirming(false));
   return (
     <li className="border-t border-slate-100 py-2" data-allocation={a.id}>
       <div className="flex flex-wrap items-baseline gap-2">
@@ -495,7 +565,7 @@ function EntryRow({
               type="button"
               className={PRIMARY}
               disabled={busy}
-              onClick={() => void act(() => api.approveAllocations([a.id]))}
+              onClick={() => (view.changes.length > 0 ? setConfirming(true) : approve())}
             >
               Approve
             </button>
@@ -535,6 +605,16 @@ function EntryRow({
           History
         </button>
       </div>
+      {draft && confirming && view.changes.length > 0 && (
+        <ApproveWarning
+          changed={[view]}
+          total={1}
+          name={name}
+          busy={busy}
+          onConfirm={approve}
+          onCancel={() => setConfirming(false)}
+        />
+      )}
       {editor === "edit" && (
         <EditForm a={a} projects={projects} name={name} busy={busy} act={act} onDone={() => setEditor(null)} />
       )}
@@ -763,6 +843,7 @@ export function DayReviewEntries({
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [adding, setAdding] = useState<"time" | "unobserved" | null>(null);
   const [history, setHistory] = useState<number | null>(null);
+  const [confirming, setConfirming] = useState(false);
 
   const all = useMemo(
     () => [...review.allocations].sort((p, q) => startOf(p.allocation) - startOf(q.allocation)),
@@ -791,6 +872,14 @@ export function DayReviewEntries({
   }, [drafts]);
 
   const chosen = all.filter((v) => selected.has(v.allocation.id)).map((v) => v.allocation);
+  // A new selection asks again.
+  useEffect(() => setConfirming(false), [selected]);
+  const changedChosen = all.filter((v) => selected.has(v.allocation.id) && v.changes.length > 0);
+  const approveSelected = () =>
+    void act(() => api.approveAllocations([...selected])).then((ok) => {
+      setConfirming(false);
+      if (ok) setSelected(new Set());
+    });
   const mergeable = chosen.length >= 2 && chosen.every((a) => a.unobserved === null);
   const historyOf = all.find((v) => v.allocation.id === history)?.allocation ?? null;
 
@@ -853,7 +942,7 @@ export function DayReviewEntries({
               className={PRIMARY}
               disabled={busy || selected.size === 0}
               title="All of them or none"
-              onClick={() => void act(() => api.approveAllocations([...selected])).then((ok) => ok && setSelected(new Set()))}
+              onClick={() => (changedChosen.length > 0 ? setConfirming(true) : approveSelected())}
             >
               Approve selected
             </button>
@@ -880,6 +969,16 @@ export function DayReviewEntries({
           </>
         )}
       </div>
+      {confirming && changedChosen.length > 0 && (
+        <ApproveWarning
+          changed={changedChosen}
+          total={selected.size}
+          name={name}
+          busy={busy}
+          onConfirm={approveSelected}
+          onCancel={() => setConfirming(false)}
+        />
+      )}
       {adding === "time" && (
         <NewEntryForm
           review={review}
