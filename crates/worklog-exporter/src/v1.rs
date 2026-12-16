@@ -9,6 +9,12 @@
 //! - Every instant is UTC, RFC 3339 with exactly three fractional digits and `Z`.
 //! - Every duration is an integer number of milliseconds in a field ending in `Ms`.
 //! - No process ids and no executable paths. Excluded activities carry no identity.
+//!
+//! Version 1.1 (ADR-0019) adds your approved entries: [`ExportDocument::projects`],
+//! [`RangeSummary::entries`] and [`Day::entries`]. They are `None` in a 1.0 document and
+//! are then not serialized at all, so 1.0 output is unchanged.
+
+use std::collections::BTreeMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -17,8 +23,10 @@ use crate::timestamp;
 
 /// Value of [`ExportDocument::schema`].
 pub const SCHEMA_ID: &str = "worklog-assistant/activity-export";
-/// Value of [`ExportDocument::schema_version`] written by this crate.
+/// Value of [`ExportDocument::schema_version`] for a document without entries.
 pub const SCHEMA_VERSION: &str = "1.0";
+/// Value of [`ExportDocument::schema_version`] for a document with entries (ADR-0019).
+pub const SCHEMA_VERSION_1_1: &str = "1.1";
 /// Value of [`Generator::name`].
 pub const GENERATOR_NAME: &str = "Worklog Assistant";
 
@@ -43,6 +51,9 @@ pub struct ExportDocument {
     pub summary: RangeSummary,
     /// Sessions overlapping the range, unclipped, in start order.
     pub sessions: Vec<Session>,
+    /// (1.1) Projects used by an exported entry, in id order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projects: Option<Vec<Project>>,
     /// One entry per local date in the range, including days without activity.
     pub days: Vec<Day>,
 }
@@ -149,6 +160,9 @@ pub struct RangeSummary {
     pub session_count: u32,
     /// Distinct interrupted sessions overlapping the range.
     pub interrupted_session_count: u32,
+    /// (1.1) Totals of your entries: the sums of the days.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entries: Option<EntriesSummary>,
 }
 
 /// A tracking session as stored, not clipped to the range.
@@ -206,6 +220,9 @@ pub struct Day {
     pub applications: Vec<Application>,
     /// Recorded segments of the day in time order.
     pub timeline: Vec<TimelineEntry>,
+    /// (1.1) Your approved entries of the day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entries: Option<DayEntries>,
 }
 
 /// Totals for one day, in milliseconds.
@@ -390,4 +407,185 @@ pub enum TitleState {
     Excluded,
     /// The window had no readable title.
     Unavailable,
+}
+
+/// (1.1) A project used by an exported entry. Nothing else about it is exported.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    /// Project id (stable within one database).
+    pub id: i64,
+    /// Name as you wrote it.
+    pub name: String,
+    /// Archived: kept for existing entries, no longer offered for new ones.
+    pub archived: bool,
+}
+
+/// (1.1) Totals of your entries for a day or the range.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntriesSummary {
+    /// Approved entries.
+    pub approved_count: u32,
+    /// Observed activity time in approved entries.
+    pub observed_active_ms: i64,
+    /// Observed idle time you allocated in approved entries.
+    pub observed_idle_ms: i64,
+    /// Time you added that was not observed. Never part of any observed total.
+    pub unobserved_ms: i64,
+    /// Entries still in draft: the review is not finished.
+    pub draft_count: u32,
+    /// Approved entries with at least one change since you decided.
+    pub changed_count: u32,
+}
+
+impl EntriesSummary {
+    /// Adds `other` to `self`.
+    pub fn add(&mut self, other: &Self) {
+        self.approved_count += other.approved_count;
+        self.observed_active_ms += other.observed_active_ms;
+        self.observed_idle_ms += other.observed_idle_ms;
+        self.unobserved_ms += other.unobserved_ms;
+        self.draft_count += other.draft_count;
+        self.changed_count += other.changed_count;
+    }
+}
+
+/// (1.1) Your entries of one day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DayEntries {
+    /// Totals of the day.
+    pub summary: EntriesSummary,
+    /// Approved entries whose local date is this day, in start order.
+    pub approved: Vec<Entry>,
+}
+
+/// (1.1) One approved entry: a decision of yours about what time was for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    /// Entry id (stable within one database; never reused).
+    pub id: i64,
+    /// Observed time or time you added.
+    pub kind: EntryKind,
+    /// How the entry was made.
+    pub origin: EntryOrigin,
+    /// A [`Project::id`], or `null` for a category-only entry.
+    pub project_id: Option<i64>,
+    /// Category, or `null`. `unclassified` means "reviewed, purpose not recorded".
+    pub category: Option<Category>,
+    /// Your note.
+    pub note: Option<String>,
+    /// When you approved it.
+    #[serde(with = "timestamp")]
+    pub approved_at: DateTime<Utc>,
+    /// Observed activity time: the sum of the `activity` ranges.
+    pub observed_active_ms: i64,
+    /// Observed idle time: the sum of the `idle` ranges.
+    pub observed_idle_ms: i64,
+    /// Time you added: the sum of the `unobserved` ranges.
+    pub unobserved_ms: i64,
+    /// The time it covers, in time order.
+    pub ranges: Vec<EntryRange>,
+    /// Your linked events, counted per kind code (`unknown` when the kind can no longer
+    /// be read). Only kinds present.
+    pub evidence: BTreeMap<String, u32>,
+    /// What changed since you decided, each code once.
+    pub changes: Vec<ChangeCode>,
+}
+
+/// (1.1) Whether an entry covers observed time or time you added. Open enum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntryKind {
+    /// Ranges of recorded activity and idle time.
+    Observed,
+    /// Time you added that was not observed.
+    Unobserved,
+}
+
+/// (1.1) How an entry was made. Open enum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntryOrigin {
+    /// Accepted from a suggestion as it was.
+    Suggestion,
+    /// From a suggestion, then edited.
+    SuggestionEdited,
+    /// Made by you from chosen time ranges.
+    Manual,
+    /// Time you added that was not observed.
+    UnobservedManual,
+}
+
+/// (1.1) Category of an entry. Open enum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Category {
+    /// Development.
+    Development,
+    /// Meetings and discussions.
+    MeetingDiscussion,
+    /// Research and documentation.
+    ResearchDocumentation,
+    /// Reviews and testing.
+    ReviewTesting,
+    /// Planning and coordination.
+    PlanningCoordination,
+    /// Other work.
+    OtherWork,
+    /// Reviewed, purpose not recorded.
+    Unclassified,
+}
+
+/// (1.1) What a range of an entry is. Open enum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RangeType {
+    /// Recorded activity.
+    Activity,
+    /// Recorded idle time.
+    Idle,
+    /// Time you added that was not observed.
+    Unobserved,
+}
+
+/// (1.1) A time range of an entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntryRange {
+    /// What the range is.
+    #[serde(rename = "type")]
+    pub range_type: RangeType,
+    /// Owning session; `null` for unobserved time and for a row no longer stored.
+    pub session_id: Option<i64>,
+    /// Start.
+    #[serde(with = "timestamp")]
+    pub start: DateTime<Utc>,
+    /// End.
+    #[serde(with = "timestamp")]
+    pub end: DateTime<Utc>,
+    /// Length.
+    pub duration_ms: i64,
+}
+
+/// (1.1) A change since you decided, as the Day review reports it. Open enum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ChangeCode {
+    /// A row it covers no longer exists.
+    SliceMissing,
+    /// A row it covers no longer contains its range.
+    SliceOutsideRow,
+    /// The window now points at another project (or none).
+    ProjectChanged,
+    /// Your rules now give another category.
+    CategoryChanged,
+    /// A linked event is no longer among your events of the day.
+    EvidenceMissing,
+    /// A linked event was not returned by the latest sync.
+    EvidenceNotSeenUpstream,
+    /// Your events could not be read when exporting.
+    EvidenceUnavailable,
 }

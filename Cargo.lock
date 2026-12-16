@@ -4883,6 +4883,8 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "worklog-core",
+ "worklog-correlation",
+ "worklog-evidence",
  "worklog-storage",
 ]
 

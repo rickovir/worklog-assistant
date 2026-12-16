@@ -107,6 +107,7 @@ pub fn build_export<Tz: TimeZone>(
         privacy: privacy(policy, generated_at),
         summary,
         sessions,
+        projects: None,
         days: out_days,
     }
 }
@@ -219,6 +220,7 @@ fn day<Tz: TimeZone>(window: &DayWindow, tz: &Tz, dashboard: DailyDashboard) -> 
         sessions,
         applications: dashboard.apps.into_iter().map(application).collect(),
         timeline,
+        entries: None,
     }
 }
 

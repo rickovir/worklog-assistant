@@ -13,6 +13,8 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 worklog-core.workspace = true
+worklog-correlation.workspace = true
+worklog-evidence.workspace = true
 
 [dev-dependencies]
 chrono-tz.workspace = true
