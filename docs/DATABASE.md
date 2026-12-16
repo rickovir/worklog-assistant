@@ -380,7 +380,7 @@ reads, in **one** read transaction, for the resolved day windows of an export:
 |---|---|
 | Records and privacy policy | As `export_snapshot` for `[first day start, last day end)` |
 | Allocations | `local_date` is one of the days (`ix_allocations_date`), any status, by date and id, with their slices and linked evidence uids |
-| Change codes | Per allocation, `SliceReader::changes` over the Day review inputs of its `local_date`: the rows overlapping that day, their window contexts, the category rules and your evidence from the day's start to 30 minutes after its end (unreadable evidence gives `evidenceUnavailable`, as in the Day review) |
+| Change codes | Per allocation, `SliceReader::changes` over the Day review inputs of its `local_date`: the rows overlapping that day, their window contexts, the category rules and your evidence from the day's start to 10 minutes after its end (`EVIDENCE_WINDOW_AFTER`) (unreadable evidence gives `evidenceUnavailable`, as in the Day review) |
 | Evidence kinds | For each linked uid: from your evidence markers, else `evidence_items.kind` (append-only); left out when unreadable (the exporter writes `unknown`) |
 | Projects | Every project: id, name, archived (never the description); the exporter writes only those an exported entry uses |
 

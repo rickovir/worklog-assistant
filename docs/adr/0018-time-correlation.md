@@ -49,7 +49,8 @@ recommend transparently, and let the user make the final decision.
   deleted; archive them instead.
 - **Grouping thresholds** start as constants: 5 minutes of interleaved activity, 15
   minutes of idle, a 10-minute commit window, and 30 switches an hour for "fragmented".
-- **JSON Export v1.0 is unchanged.** Allocations are not exported in Stage 9.
+- **JSON Export v1.0 is unchanged.** Allocations are not exported in Stage 9. (Stage 10,
+  ADR-0019, exports approved entries as schema 1.1; 1.0 stays unchanged and producible.)
 
 ## Stage 9.1: the day ledger
 

@@ -28,6 +28,8 @@ data contract that must stay stable, privacy-safe and unambiguous.
   `reason`, app `kind`). Nothing is removed, renamed, retyped or given a new meaning.
 - Anything else is a new major version.
 - Consumers ignore unknown fields, skip unknown timeline types, and refuse other majors.
+- Version 1.1 (ADR-0019) is the first minor version: it adds your approved entries as
+  optional fields. 1.0 stays producible and its golden file is unchanged.
 
 ### Representation
 

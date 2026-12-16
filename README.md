@@ -5,7 +5,9 @@ explicitly started tracking sessions. Later phases expose the data to Claude Des
 Claude Code through MCP to draft Jira worklogs.
 
 Status: Phase 1 (tracking engine, storage, Windows monitoring), Phase 2 (daily
-dashboard) and Phase 3 (JSON export) are implemented.
+dashboard), Phase 3 (JSON export), Phase 3.5 (development evidence) and Phase 4 Stages 9
+(Day review entries, ADR-0018) and 10 (approved entries in the export, ADR-0019) are
+implemented.
 
 The dashboard shows one local calendar day at a time: tracked, active and idle time, the
 number of sessions (interrupted ones flagged), time per application, the active/idle
@@ -17,6 +19,12 @@ the native Save dialog. The file follows the versioned contract in
 `docs/schema/activity-export-v1.md` (ADR-0007): integer millisecond durations, UTC
 timestamps, privacy rules applied, no process IDs or executable paths, and excluded
 applications without their names. The database is only read, in one snapshot.
+
+With **Include approved entries** (on by default) the file is schema 1.1 and adds your
+approved Day review entries: observed time and time added but not observed are kept in
+separate fields, drafts are counted but not exported, notes are included, and evidence
+is counted per kind without uids. With the box unchecked it writes the unchanged 1.0
+file. `docs/schema/activity-export-v1.md` covers 1.0 and 1.1 (ADR-0019).
 
 ## Layout
 
@@ -63,5 +71,7 @@ The database lives in `%APPDATA%\com.worklogassistant.desktop\worklog.db`.
 - Window activity is matched to projects from the application name and window title only,
   after privacy rules; nothing is guessed from timing and ambiguous matches stay undecided
   (ADR-0017).
+- Only entries you approved are exported, and time you added is never counted as
+  observed (ADR-0019).
 
 See `docs/adr/` for the design decisions.
