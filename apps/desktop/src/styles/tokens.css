@@ -182,3 +182,28 @@
     }
   }
 }
+
+/* Motion for overlays (U2). Disabled by the reduced-motion rule above. */
+@theme {
+  --animate-wl-fade-in: wl-fade-in 150ms ease-out;
+  --animate-wl-pop-in: wl-pop-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-wl-drawer-in: wl-drawer-in 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-wl-toast-in: wl-toast-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-wl-fade-out: wl-fade-out 120ms ease-in forwards;
+
+  @keyframes wl-fade-in {
+    from { opacity: 0; }
+  }
+  @keyframes wl-fade-out {
+    to { opacity: 0; }
+  }
+  @keyframes wl-pop-in {
+    from { opacity: 0; transform: translate(-50%, -48%) scale(0.97); }
+  }
+  @keyframes wl-drawer-in {
+    from { transform: translateX(100%); }
+  }
+  @keyframes wl-toast-in {
+    from { opacity: 0; transform: translateY(8px); }
+  }
+}
