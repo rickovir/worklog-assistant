@@ -8,7 +8,8 @@
 //!
 //! The input still carries everything stored about an event. Only these fields reach the
 //! file: kind, time, action, the pull/merge request's number, title, state and branches,
-//! a commit's subject, 7-character SHA and line counts, project, and repository path.
+//! a commit's subject, 7-character SHA and line counts, project, repository path, and the
+//! ticket keys found in the title and source branch ([`ticket_keys`]).
 //! Never the URL, any body, file paths, the GitLab host, uids, full SHAs, folders on your
 //! computer, or anyone else (authors, reviewers, committers).
 
@@ -24,6 +25,7 @@ use worklog_evidence::{
 use crate::build::ExportOptions;
 use crate::entries::{EntryInput, build_export_with_entries};
 use crate::range::ExportDays;
+use crate::ticket::ticket_keys;
 use crate::v1;
 
 /// Length of [`v1::ActivityEvent::short_sha`].
@@ -140,6 +142,7 @@ pub fn build_export_with_activity<Tz: TimeZone>(
         by_day.entry(event.date).or_default().push(event);
     }
     let mut activity_ids: HashMap<i64, Vec<String>> = HashMap::new();
+    let mut keys_of: HashMap<String, Vec<String>> = HashMap::new();
     let mut used_projects: BTreeSet<ProjectId> = BTreeSet::new();
     let mut next = 1;
     for day in &mut document.days {
@@ -162,13 +165,9 @@ pub fn build_export_with_activity<Tz: TimeZone>(
                 .repository
                 .as_ref()
                 .and_then(|r| repository_ids.get(r).cloned());
-            out.push(activity_event(
-                id,
-                event,
-                repository_id,
-                &change_requests,
-                entry_ids,
-            ));
+            let written = activity_event(id, event, repository_id, &change_requests, entry_ids);
+            keys_of.insert(written.id.clone(), written.ticket_keys.clone());
+            out.push(written);
         }
         day.activity = Some(out);
     }
@@ -176,7 +175,14 @@ pub fn build_export_with_activity<Tz: TimeZone>(
     // after midnight.
     for entries in document.days.iter_mut().filter_map(|d| d.entries.as_mut()) {
         for entry in &mut entries.approved {
-            entry.activity_ids = Some(activity_ids.remove(&entry.id).unwrap_or_default());
+            let ids = activity_ids.remove(&entry.id).unwrap_or_default();
+            entry.ticket_keys = Some(ticket_keys(
+                ids.iter()
+                    .filter_map(|id| keys_of.get(id))
+                    .flatten()
+                    .map(String::as_str),
+            ));
+            entry.activity_ids = Some(ids);
         }
     }
 
@@ -248,6 +254,7 @@ fn activity_event(
         short_sha: None,
         lines_added: None,
         lines_removed: None,
+        ticket_keys: Vec::new(),
         project_id: event.project.map(|p| p.0),
         entry_ids,
     };
@@ -318,5 +325,11 @@ fn activity_event(
         out.source_branch = Some(request.source_branch.clone());
         out.target_branch = Some(request.target_branch.clone());
     }
+    out.ticket_keys = ticket_keys(
+        out.title
+            .as_deref()
+            .into_iter()
+            .chain(out.source_branch.as_deref()),
+    );
     out
 }

@@ -171,6 +171,7 @@ fn entry(
         ranges,
         evidence,
         activity_ids: None,
+        ticket_keys: None,
         changes: changes.into_iter().collect(),
     }
 }

@@ -217,6 +217,7 @@
           "shortSha": "0123456",
           "linesAdded": 40,
           "linesRemoved": 2,
+          "ticketKeys": [],
           "projectId": 3,
           "entryIds": [
             41
@@ -236,6 +237,9 @@
           "shortSha": "fedcba9",
           "linesAdded": 40,
           "linesRemoved": 2,
+          "ticketKeys": [
+            "PROJ-881"
+          ],
           "projectId": 3,
           "entryIds": [
             41
@@ -255,6 +259,9 @@
           "shortSha": null,
           "linesAdded": null,
           "linesRemoved": null,
+          "ticketKeys": [
+            "PROJ-881"
+          ],
           "projectId": 3,
           "entryIds": []
         },
@@ -272,6 +279,7 @@
           "shortSha": null,
           "linesAdded": null,
           "linesRemoved": null,
+          "ticketKeys": [],
           "projectId": 3,
           "entryIds": []
         },
@@ -289,6 +297,9 @@
           "shortSha": null,
           "linesAdded": null,
           "linesRemoved": null,
+          "ticketKeys": [
+            "PROJ-881"
+          ],
           "projectId": 3,
           "entryIds": []
         },
@@ -306,6 +317,7 @@
           "shortSha": "abcdef0",
           "linesAdded": 40,
           "linesRemoved": 2,
+          "ticketKeys": [],
           "projectId": null,
           "entryIds": []
         }
@@ -354,6 +366,9 @@
               "e1",
               "e2"
             ],
+            "ticketKeys": [
+              "PROJ-881"
+            ],
             "changes": []
           },
           {
@@ -378,6 +393,7 @@
             ],
             "evidence": {},
             "activityIds": [],
+            "ticketKeys": [],
             "changes": []
           }
         ]

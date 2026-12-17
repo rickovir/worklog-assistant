@@ -1,10 +1,8 @@
 # Worklog Assistant – Stage 12 (development activity in the JSON export, schema 1.2) proposal
 
-- Status: Approved 2026-12-17 (decisions A–G as proposed). Stage 12.1 (Read) done and
-  committed. Stage 12.2 (Contract) done, not committed: `build_export_with_activity`
-  writes schema 1.2 (`activity`, `repositories`, `activityIds`,
-  `privacy.developmentActivity`), golden file `activity-export-v1.2.example.json`;
-  12.3 (Ticket keys) next.
+- Status: Approved 2026-12-17 (decisions A–G as proposed). Stages 12.1 (Read) and 12.2
+  (Contract) done and committed. Stage 12.3 (Ticket keys) done, not committed: events and
+  approved entries carry `ticketKeys`; 12.4 (Command and UI) next.
 - Date: 2026-12-17
 - Scope: export **what** you did in GitHub, GitLab and local Git, not only how many
   things. Today an approved entry exports `"evidence": {"commit": 3}`. With this stage it

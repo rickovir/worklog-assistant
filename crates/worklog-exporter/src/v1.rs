@@ -521,6 +521,9 @@ pub struct Entry {
     /// id order. A linked event outside the exported days is counted in `evidence` only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity_ids: Option<Vec<String>>,
+    /// (1.2) The ticket keys of those events, in order of first appearance, each once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket_keys: Option<Vec<String>>,
     /// What changed since you decided, each code once.
     pub changes: Vec<ChangeCode>,
 }
@@ -680,6 +683,9 @@ pub struct ActivityEvent {
     pub lines_added: Option<u64>,
     /// Lines a commit removed, when known.
     pub lines_removed: Option<u64>,
+    /// Jira-style ticket keys (`PROJ-881`) in `title` and `sourceBranch`, in order of
+    /// first appearance, each once. Only what the text says: nothing checks the ticket.
+    pub ticket_keys: Vec<String>,
     /// The [`Project::id`] it resolves to, or `null`.
     pub project_id: Option<i64>,
     /// [`Entry::id`]s of the approved entries in the file it is linked to, ascending;

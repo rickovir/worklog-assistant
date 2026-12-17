@@ -824,11 +824,9 @@ fn the_1_2_example_keeps_every_1_1_field() {
         let day = day.as_object_mut().unwrap();
         day.remove("activity").unwrap();
         for entry in day["entries"]["approved"].as_array_mut().unwrap() {
-            entry
-                .as_object_mut()
-                .unwrap()
-                .remove("activityIds")
-                .unwrap();
+            let entry = entry.as_object_mut().unwrap();
+            entry.remove("activityIds").unwrap();
+            entry.remove("ticketKeys").unwrap();
         }
     }
     assert_eq!(with, without);
@@ -902,6 +900,12 @@ fn the_1_2_example_shows_what_the_proposal_shows() {
         Some(&["e1".to_owned(), "e2".to_owned()][..])
     );
     assert_eq!(approved[1].activity_ids.as_deref(), Some(&[][..]));
+    // Ticket keys from titles, subjects and branches; the entry gathers its events' keys.
+    let keys: Vec<Vec<String>> = activity.iter().map(|e| e.ticket_keys.clone()).collect();
+    let proj = || vec!["PROJ-881".to_owned()];
+    assert_eq!(keys, [vec![], proj(), proj(), vec![], proj(), vec![]]);
+    assert_eq!(approved[0].ticket_keys, Some(proj()));
+    assert_eq!(approved[1].ticket_keys, Some(vec![]));
     // Counts are exactly as in 1.1.
     assert_eq!(
         approved[0].evidence,
