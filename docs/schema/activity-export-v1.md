@@ -4,8 +4,10 @@ Worklog Assistant writes one JSON document per export. This page is the contract
 consumers (for example a future MCP server). Examples:
 [`activity-export-v1.example.json`](activity-export-v1.example.json) (1.0) and
 [`activity-export-v1.1.example.json`](activity-export-v1.1.example.json) (the same day
-with approved entries, 1.1). Rationale: ADR-0007, and ADR-0019 for 1.1. Source of truth:
-`crates/worklog-exporter/src/v1.rs`.
+with approved entries, 1.1) and
+[`activity-export-v1.2.example.json`](activity-export-v1.2.example.json) (with your
+development activity too, 1.2). Rationale: ADR-0007, ADR-0019 for 1.1 and ADR-0020 for
+1.2. Source of truth: `crates/worklog-exporter/src/v1.rs`.
 
 ## Versions
 
@@ -13,12 +15,15 @@ with approved entries, 1.1). Rationale: ADR-0007, and ADR-0019 for 1.1. Source o
 |---|---|---|
 | `1.0` | Entries are not included | — |
 | `1.1` | Entries are included (even when none are approved) | `projects[]`, `summary.entries`, `days[].entries` ([Approved entries](#approved-entries-11)) |
+| `1.2` | Entries and development activity are included | `privacy.developmentActivity`, `repositories[]`, `days[].activity`, entry `activityIds` and `ticketKeys` ([Development activity](#development-activity-12)) |
 
-1.1 only adds optional fields; nothing in 1.0 is removed, renamed, retyped or given a
-new meaning. **1.0 stays producible**: an export without entries is byte-for-byte the
-1.0 format, and every 1.1 file is also read correctly by a 1.0 reader that follows the
-rules below. A 1.1 file whose entry lists are empty means "no approved entries", not
-"not exported".
+Each minor version only adds optional fields; nothing earlier is removed, renamed,
+retyped or given a new meaning. **1.0 and 1.1 stay producible**: an export without
+entries is byte-for-byte the 1.0 format, one with entries but without development
+activity is byte-for-byte the 1.1 format, and every later file is read correctly by an
+earlier reader that follows the rules below. A 1.1 file whose entry lists are empty
+means "no approved entries", not "not exported"; likewise an empty `activity` list in
+1.2 means "no events that day".
 
 ## Reading rules for consumers
 
@@ -47,7 +52,7 @@ The file is UTF-8 without a byte-order mark, pretty-printed, ending with a newli
 | Field | Type | Meaning |
 |---|---|---|
 | `schema` | string | Always `worklog-assistant/activity-export` |
-| `schemaVersion` | string | `"MAJOR.MINOR"`: `1.0`, or `1.1` with entries |
+| `schemaVersion` | string | `"MAJOR.MINOR"`: `1.0`, `1.1` with entries, `1.2` with development activity too |
 | `generatedAt` | instant | When the export was built |
 | `generator.name` / `.version` | string | Writing application and its version |
 | `range.startDate` / `.endDate` | date | First and last local date, inclusive (at most 31 dates) |
@@ -57,10 +62,12 @@ The file is UTF-8 without a byte-order mark, pretty-printed, ending with a newli
 | `privacy.appliedAt` | instant | When privacy settings were applied |
 | `privacy.titleMode` | `full` \| `redacted` | Global window-title setting |
 | `privacy.enabledRules.exclude` / `.redactTitle` | integer | Number of enabled rules (patterns are never exported) |
+| `privacy.developmentActivity` | `details` | (1.2) The file holds your development activity; absent before 1.2 |
 | `summary` | RangeSummary | Totals for the range |
 | `sessions[]` | Session | Sessions overlapping the range, unclipped, in start order |
 | `days[]` | Day | One per local date, including dates without activity |
-| `projects[]` | Project | (1.1) Projects an exported entry uses, by id |
+| `projects[]` | Project | (1.1) Projects an exported entry uses, by id; (1.2) also those of events and repositories |
+| `repositories[]` | Repository | (1.2) Repositories your events use, by id |
 
 ### RangeSummary and DaySummary
 
@@ -98,6 +105,7 @@ The file is UTF-8 without a byte-order mark, pretty-printed, ending with a newli
 | `sessions[]` | `sessionId`, clipped `start`/`end`, `startsBeforeDay`, `endsAfterDay`, `activeMs`, `idleMs` |
 | `applications[]` | `kind`, `key`, `processName`, `activeMs`, `activityCount`; most used first |
 | `timeline[]` | Entries in time order, clipped to the day |
+| `activity[]` | (1.2) ActivityEvent: your development events of this date, in time order |
 | `entries` | (1.1) DayEntries: your approved entries of this date |
 
 ### Timeline entries
@@ -176,6 +184,8 @@ Entries are never clipped, merged or split across days.
 | `ranges[]` | `type` (`activity`, `idle`, `unobserved`), `sessionId` (`null` for unobserved time and for a row no longer stored), `start`, `end`, `durationMs`; adjacent ranges of one type and session are joined |
 | `evidence` | Number of your linked events per kind (`commit`, `pull_request`, `review`, …; `unknown` when a kind can no longer be read). Only kinds present; `{}` when none |
 | `changes[]` | What changed since you decided, as the Day review reports it at export time: `sliceMissing`, `sliceOutsideRow`, `projectChanged`, `categoryChanged`, `evidenceMissing`, `evidenceNotSeenUpstream`, `evidenceUnavailable`. Each code at most once; `[]` when nothing changed |
+| `activityIds[]` | (1.2) Ids of the linked events that are in this file (`days[].activity[].id`), in id order. A linked event outside the exported dates is only counted in `evidence` |
+| `ticketKeys[]` | (1.2) The ticket keys of those events, in order of first appearance, each once |
 
 `kind`, `origin`, `category`, range `type` and change codes are open enums.
 
@@ -192,6 +202,72 @@ Entries are never clipped, merged or split across days.
 5. Unknown `kind`, `origin`, `category`, range `type` and change codes are opaque: keep
    the entry, ignore the unknown value.
 
+## Development activity (1.2)
+
+Your own commits, pull requests (GitHub), merge requests (GitLab), reviews, approvals,
+comments and review requests on the exported dates, written when the Export dialog's
+"Include development activity" switch is on. They say **what** you did, so a reader can
+describe the time in your approved entries. Example in
+[`activity-export-v1.2.example.json`](activity-export-v1.2.example.json).
+
+### Repository (`repositories[]`)
+
+| Field | Meaning |
+|---|---|
+| `id` | File-local id (`r1`, `r2`, …); not stable across exports |
+| `provider` | `github`, `gitlab`, or `null` (not synced from a provider, or a clone without remotes). Open enum |
+| `path` | Path on the provider, lowercase (`group/subgroup/project`, `owner/repo`); `null` for a clone without remotes |
+| `projectId` | The `projects[].id` it is linked to, or `null` |
+
+Only repositories an exported event uses are listed. The server address (host) and any
+folder on your computer are never exported.
+
+### ActivityEvent (`days[].activity[]`)
+
+| Field | Meaning |
+|---|---|
+| `id` | File-local id (`e1`, `e2`, …, numbered across the file); not stable across exports |
+| `kind` | Evidence kind code, as in an entry's `evidence`: `commit`, `pull_request`, `merge_request`, `review`, `approval`, `unapproval`, `review_comment`, `review_request` |
+| `repositoryId` | A `repositories[].id`, or `null` when not known |
+| `occurredAt` | When it happened: author time (commit), creation (pull/merge request, comment), submission (review), approval or request time |
+| `action` | `committed`, `opened`, `reviewed` (commented, requested changes or dismissed), `approved` (an approving review or a GitLab approval), `unapproved`, `commented`, `review_requested`, `review_request_removed` |
+| `number` | Number of the pull/merge request the event is or belongs to; `null` for commits and when that request is not stored |
+| `title` | Commit subject, or the title of that pull/merge request |
+| `state` | That request's state **at export time**: `open`, `closed`, `merged`, `locked` |
+| `sourceBranch` / `targetBranch` | That request's branches |
+| `shortSha` | First 7 characters of a commit's SHA; `null` otherwise |
+| `linesAdded` / `linesRemoved` | A commit's line counts, when known (`null` for binary-only or unknown) |
+| `ticketKeys[]` | Jira-style keys in `title` and `sourceBranch`, in order of first appearance, each once |
+| `projectId` | The `projects[].id` it resolves to, or `null` |
+| `entryIds[]` | Ids of the approved entries in this file it is linked to, ascending; `[]` when no approved entry covers it |
+
+`kind`, `action`, `state` and `provider` are open enums.
+
+A review, approval, comment or review request names the request it belongs to, also when
+someone else opened it (you reviewed their work); its author is not exported. A pull or
+merge request appears once, on the date it was opened; a request opened earlier is not an
+event of a later day, but your commits, reviews and comments on it that day are.
+
+**Ticket keys** are an uppercase letter, one or more uppercase letters or digits, `-`, and
+digits (`[A-Z][A-Z0-9]+-\d+`), not glued to a letter or digit on either side:
+`feature/PROJ-1-x`, `PROJ-1_x` and `[WL-7]` give a key; `proj-1`, `xPROJ-1` and `PROJ-1a`
+do not. `UTF-…`, `SHA-…`, `ISO-…` and `CVE-…` are never keys. Keys are only what the text
+says: nothing checks that the ticket exists.
+
+### Consumer rules for development activity
+
+1. An event says **what** you did and when, **never how long**. Never derive or add a
+   duration from events (not from the gap between two commits, nor from a request's
+   open time). Time comes only from approved entries and the timeline.
+2. Use an entry's `activityIds` and `ticketKeys` to describe what its time was for. Do
+   not move an entry's time to another ticket because an event mentions one.
+3. Events with `entryIds: []` are not covered by any approved entry. Say so ("also did
+   …, not in an approved entry") instead of inventing time for them.
+4. `state` is the request's state when the file was written, not on the event's date.
+5. Ids (`e…`, `r…`) only link parts of one file; never compare them across files.
+6. Unknown `kind`, `action`, `state` and `provider` values are opaque: keep the event,
+   ignore the unknown value.
+
 ## Privacy guarantees
 
 - No process ids and no executable paths.
@@ -202,3 +278,8 @@ Entries are never clipped, merged or split across days.
   window title, process name, path, project description, alias, repository, evidence
   uid, commit SHA or URL, and no before/after values of changes. Notes are free text you
   wrote and are exported as written.
+- (1.2) Development activity only when you turn it on, and only your own events. Never
+  URLs, the server host, bodies (pull/merge request descriptions, commit bodies, review
+  and comment text), changed file paths, folders on your computer, stored uids, full
+  SHAs, or any person (authors, reviewers, requested reviewers, committers, names,
+  logins, emails). Events from excluded repositories and clones are never exported.

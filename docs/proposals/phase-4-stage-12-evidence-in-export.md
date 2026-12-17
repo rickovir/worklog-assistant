@@ -1,9 +1,9 @@
 # Worklog Assistant – Stage 12 (development activity in the JSON export, schema 1.2) proposal
 
-- Status: Approved 2026-12-17 (decisions A–G as proposed). Stages 12.1 (Read), 12.2
-  (Contract) and 12.3 (Ticket keys) done and committed. Stage 12.4 (Command and UI) done,
-  not committed: `export_json(..., includeActivity)` and the Export dialog switch (off by
-  default, remembered, nested under approved entries); 12.5 (Docs) next.
+- Status: Implemented (Stages 12.1–12.5; decisions A–G as approved 2026-12-17). 12.1–12.4
+  committed; 12.5 (docs: ADR-0020, schema doc 1.2 section, README) not committed. As
+  built, a pull/merge request is one event on the day it was opened, and reviews,
+  approvals and comments name the request they belong to (see ADR-0020).
 - Date: 2026-12-17
 - Scope: export **what** you did in GitHub, GitLab and local Git, not only how many
   things. Today an approved entry exports `"evidence": {"commit": 3}`. With this stage it
