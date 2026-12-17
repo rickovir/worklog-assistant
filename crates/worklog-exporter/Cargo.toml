@@ -15,11 +15,12 @@ thiserror.workspace = true
 worklog-core.workspace = true
 worklog-correlation.workspace = true
 worklog-evidence.workspace = true
+# Read snapshots for `document_from_store` (storage never depends on the exporter).
+worklog-storage.workspace = true
 
 [dev-dependencies]
 chrono-tz.workspace = true
 tempfile.workspace = true
-worklog-storage.workspace = true
 
 [lints]
 workspace = true

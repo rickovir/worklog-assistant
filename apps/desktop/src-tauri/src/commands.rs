@@ -11,16 +11,14 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use worklog_core::{
-    Activity, DailyDashboard, DayRecords, IdlePeriod, LiveSegmentKind, LiveTail, MatchKind,
-    PrivacyAction, PrivacyPolicy, PrivacyRule, PrivacyRuleId, SessionId, TitleCaptureMode,
-    TrackingSession, build_daily_dashboard, local_day_bounds,
+    Activity, DailyDashboard, IdlePeriod, LiveSegmentKind, LiveTail, MatchKind, PrivacyAction,
+    PrivacyPolicy, PrivacyRule, PrivacyRuleId, SessionId, TitleCaptureMode, TrackingSession,
+    build_daily_dashboard, local_day_bounds,
 };
 use worklog_exporter::{
-    ActivityEventInput, ActivityInput, DateRange, EntryInput, ExportDays, ExportOptions,
-    ProjectInfo, RepositoryInput, build_export, build_export_with_activity,
-    build_export_with_entries, v1, write_export,
+    Contents, DateRange, ExportDays, ExportOptions, document_from_store, v1, write_export,
 };
-use worklog_storage::{DevelopmentActivity, EntriesSnapshot, OpenMode, SqliteStore, StoreOptions};
+use worklog_storage::{OpenMode, SqliteStore, StoreOptions};
 use worklog_tracker::{CurrentSegment, TrackerStatus};
 
 use crate::error::CommandError;
@@ -215,92 +213,8 @@ fn export_result(path: &Path, bytes: u64, document: &v1::ExportDocument) -> Expo
     }
 }
 
-/// What an export file holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Contents {
-    /// Recorded activity only (schema 1.0).
-    Records,
-    /// With your approved entries (schema 1.1).
-    Entries,
-    /// With your approved entries and development activity (schema 1.2).
-    EntriesAndActivity,
-}
-
-impl Contents {
-    /// Development activity is written only with entries (the dialog's switch is
-    /// nested under "Include approved entries").
-    const fn from_flags(include_entries: bool, include_activity: bool) -> Self {
-        match (include_entries, include_activity) {
-            (false, _) => Self::Records,
-            (true, false) => Self::Entries,
-            (true, true) => Self::EntriesAndActivity,
-        }
-    }
-}
-
-/// Moves an entries snapshot into the exporter's input: the records and policy, your
-/// decisions with their change codes, linked kinds and projects, and your development
-/// activity when it was read.
-fn entry_input(
-    snapshot: EntriesSnapshot,
-) -> (DayRecords, PrivacyPolicy, EntryInput, Option<ActivityInput>) {
-    let EntriesSnapshot {
-        records,
-        policy,
-        allocations,
-        changes,
-        evidence_kinds,
-        projects,
-        activity,
-    } = snapshot;
-    let input = EntryInput {
-        allocations,
-        changes,
-        evidence_kinds,
-        projects: projects
-            .into_iter()
-            .map(|p| ProjectInfo {
-                id: p.id,
-                name: p.name,
-                archived: p.archived,
-            })
-            .collect(),
-    };
-    (records, policy, input, activity.map(activity_input))
-}
-
-/// Moves your development activity into the exporter's input.
-fn activity_input(activity: DevelopmentActivity) -> ActivityInput {
-    let DevelopmentActivity {
-        events,
-        repositories,
-        change_requests,
-    } = activity;
-    ActivityInput {
-        events: events
-            .into_iter()
-            .map(|e| ActivityEventInput {
-                date: e.date,
-                revision: e.revision,
-                project: e.project,
-                repository: e.repository,
-            })
-            .collect(),
-        repositories: repositories
-            .into_iter()
-            .map(|r| RepositoryInput {
-                repository: r.repository,
-                provider: r.provider,
-                project: r.project,
-            })
-            .collect(),
-        change_requests,
-    }
-}
-
-/// Reads `days` from `store` in one snapshot and builds the export document: schema
-/// 1.0 exactly as before for [`Contents::Records`], 1.1 with your approved entries
-/// (ADR-0019), or 1.2 with your development activity too (Stage 12).
+/// Reads `days` from `store` in one snapshot and builds the export document (schema 1.0,
+/// 1.1 or 1.2 per `contents`), as the MCP server does.
 fn build_document<Tz: TimeZone>(
     store: &SqliteStore,
     days: &ExportDays,
@@ -308,33 +222,7 @@ fn build_document<Tz: TimeZone>(
     options: &ExportOptions,
     contents: Contents,
 ) -> Result<v1::ExportDocument, CommandError> {
-    if contents == Contents::EntriesAndActivity {
-        let snapshot = store.entries_snapshot_with_activity(days.windows())?;
-        let (records, policy, input, activity) = entry_input(snapshot);
-        Ok(build_export_with_activity(
-            days,
-            tz,
-            &records,
-            &policy,
-            options,
-            &input,
-            &activity.unwrap_or_default(),
-        ))
-    } else if contents == Contents::Entries {
-        let (records, policy, input, _) = entry_input(store.entries_snapshot(days.windows())?);
-        Ok(build_export_with_entries(
-            days, tz, &records, &policy, options, &input,
-        ))
-    } else {
-        let snapshot = store.export_snapshot(days.start(), days.end())?;
-        Ok(build_export(
-            days,
-            tz,
-            &snapshot.records,
-            &snapshot.policy,
-            options,
-        ))
-    }
+    Ok(document_from_store(store, days, tz, options, contents)?)
 }
 
 /// Suggested file name for the Save dialog.
@@ -546,7 +434,7 @@ mod tests {
             ActivityDetails, ActivityStore, NewSegment, SegmentUpdate, SessionStatus, TitleState,
         };
         use worklog_correlation::{ActivityCategory, RowRef, Slice, UnobservedRange};
-        use worklog_exporter::to_json;
+        use worklog_exporter::{build_export, entry_input, to_json};
         use worklog_storage::{EntryFields, ReviewDay};
 
         use super::*;

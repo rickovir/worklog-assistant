@@ -5,6 +5,8 @@
 //! `worklog-storage`), call [`build_export`], and write the result with
 //! [`write_export`]. The file format is defined by the [`v1`] module.
 //!
+//! [`document_from_store`] does all of it from one read snapshot of `worklog-storage`.
+//!
 //! [`build_export_with_entries`] also adds your approved entries (schema 1.1,
 //! ADR-0019) from an [`EntryInput`]; [`build_export_with_activity`] also adds your
 //! development activity (schema 1.2, Stage 12) from an [`ActivityInput`].
@@ -15,6 +17,7 @@ mod build;
 mod entries;
 mod error;
 mod range;
+mod snapshot;
 mod ticket;
 pub mod timestamp;
 pub mod v1;
@@ -27,5 +30,6 @@ pub use build::{ExportOptions, build_export};
 pub use entries::{EntryInput, ProjectInfo, build_export_with_entries};
 pub use error::ExportError;
 pub use range::{DateRange, ExportDays, MAX_RANGE_DAYS};
+pub use snapshot::{Contents, activity_input, document_from_store, entry_input};
 pub use ticket::ticket_keys;
 pub use write::{to_json, write_export};

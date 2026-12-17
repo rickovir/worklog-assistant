@@ -1,8 +1,10 @@
 # Worklog Assistant – Phase 5 Stage 11 (MCP server) proposal
 
-- Status: Approved for implementation (design only so far; nothing implemented).
-  Decisions A–H in §12 as you answered them on 2026-12-16: all as proposed except B
-  (window titles follow the app's setting, with an opt-out flag).
+- Status: Approved for implementation. Decisions A–H in §12 as you answered them on
+  2026-12-16: all as proposed except B (window titles follow the app's setting, with an
+  opt-out flag). Updated 2026-12-17 for Stage 12 (§13): development activity behind
+  `--include-development-activity` (Stage 12 decision G), ADR number 0021. Stage 11.1 done,
+  not committed (ADR-0021, `worklog_exporter::snapshot`); 11.2 next.
 - Date: 2026-12-16
 - Scope: a separate, read-only **MCP server** that lets Claude Desktop and Claude Code
   read your recorded work and your approved entries, so Claude can help you draft
@@ -270,7 +272,7 @@ crates/worklog-mcp/   NEW
   tests/golden/*.json
 
 docs/
-  adr/0020-mcp-server.md            NEW
+  adr/0021-mcp-server.md            NEW (0020 is Stage 12)
   schema/mcp-tools-v1.md            NEW: tool arguments, response shapes, limits, privacy flags
   README.md                         "Use with Claude": config snippets, what is exposed
   adr/0003, adr/0007                cross-references only
@@ -308,7 +310,7 @@ in-memory databases only; the Tauri app is not run.
 
 | # | Step | Done when |
 |---|---|---|
-| 11.1 | ADR-0020; move `build_document`/`entry_input` into `worklog_exporter::snapshot`; desktop calls it | Desktop export tests unchanged and passing; both golden files unchanged |
+| 11.1 | ADR-0021; move `build_document`/`entry_input`/`activity_input` into `worklog_exporter::snapshot`; desktop calls it | Desktop export tests unchanged and passing; the three golden files unchanged |
 | 11.2 | `worklog-mcp` crate (lib only): config, path resolution, `source.rs`, `views.rs`, `query.rs` with privacy stripping and paging | View, validation, privacy, size, read-only, schema-skew tests pass; no rmcp yet |
 | 11.3 | Add `rmcp` (version verified and pinned), `server.rs`, `main.rs`, stdio | Protocol and binary tests pass; dependency test passes |
 | 11.4 | Prompt `draft_worklogs` and the schema resource | `prompts/get` and `resources/read` tests; prompt text reviewed against consumer rules 1–5 |
@@ -355,3 +357,37 @@ in-memory databases only; the Tauri app is not run.
 | F | Shared snapshot→document code | **Moved into `worklog-exporter`** (`snapshot.rs`, storage as a normal dependency) |
 | G | SDK | **`rmcp` 3.x**, pinned minor, `default-features = false` with `server`, `macros`, `transport-io` |
 | H | Activity detail | **`get_day` timeline available, one day at a time, paged**, titles per B |
+
+## 13. Update for Stage 12 (2026-12-17)
+
+Stage 12 (ADR-0020) added export schema **1.2**: your development activity (commits,
+pull/merge requests, reviews, approvals, comments) with titles, branches, numbers, short
+SHAs and ticket keys, linked to approved entries. Its decision G, approved with Stage 12:
+the MCP server serves it only behind a flag. What that changes here:
+
+- **Flag** `--include-development-activity`, **off by default**, like the Export dialog's
+  switch. Without it every response is built from the 1.1 document exactly as above, and
+  no event is read. With it the server reads `entries_snapshot_with_activity` and builds
+  1.2.
+- **Exposure:** `get_status` reports `developmentActivity: true|false` next to
+  `windowTitles` and `notes`, and the export schema version it serves (`1.1` or `1.2`).
+- **`get_entries`** (with the flag): each entry also carries its `activityIds` and
+  `ticketKeys`, the response lists the referenced `activity` events and `repositories`,
+  and `warnings` gains the events of the range that no approved entry covers
+  (`entryIds: []`), so the prompt can say "also did …, not in an approved entry".
+- **`get_day`** (with the flag): the day's `activity` list and its `repositories`.
+- **`list_days`** (with the flag): an `eventCount` per day.
+- **`draft_worklogs` prompt:** uses ticket keys and event titles for the descriptions,
+  never derives time from events (schema consumer rule 1 for development activity), and
+  lists uncovered events separately.
+- **Privacy table (§6):** development activity row: "Only with
+  `--include-development-activity`; never URLs, hosts, bodies, file paths, full SHAs or
+  other people (ADR-0020)".
+- **Shared code (decision F):** `worklog_exporter::snapshot` moves the desktop's
+  `Contents` (records, entries, entries and activity), `build_document`, `entry_input`
+  and `activity_input`, so desktop and MCP build byte-identical 1.0, 1.1 and 1.2
+  documents.
+- **ADR:** the MCP server's ADR is **0021**; 0020 is Stage 12.
+- **Tests:** the privacy sentinels of §9 add the Stage 12 ones (host, URL, body, file
+  path, full SHA, other people) for responses with the flag, and "no event at all"
+  without it.
