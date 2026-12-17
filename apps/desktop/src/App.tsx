@@ -9,7 +9,7 @@ import { AppUsage } from "./components/AppUsage";
 import { CategoryRulesPanel } from "./components/CategoryRulesPanel";
 import { DateNavigator, dateTitle } from "./components/DateNavigator";
 import { DayReviewPanel } from "./components/DayReviewPanel";
-import { ExportPanel } from "./components/ExportPanel";
+import { ExportDialog } from "./components/ExportDialog";
 import { GitHubPanel } from "./components/GitHubPanel";
 import { GitLabPanel } from "./components/GitLabPanel";
 import { GitPanel } from "./components/GitPanel";
@@ -295,18 +295,16 @@ export default function App() {
         onDismissRecovered={() => setRecovered([])}
         onDismissError={() => setError(null)}
       />
-      {exportOpen && (
-        <div className="mb-4">
-          <ExportPanel
-            date={date}
-            today={today}
-            running={running}
-            privacy={privacy}
-            onClose={() => setExportOpen(false)}
-          />
-        </div>
-      )}
       {content}
+      <ExportDialog
+        open={exportOpen}
+        onOpenChange={setExportOpen}
+        date={date}
+        today={today}
+        running={running}
+        privacy={privacy}
+        onGoToReview={() => navigate("review")}
+      />
     </AppShell>
   );
 }
