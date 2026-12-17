@@ -13,6 +13,11 @@
 //! Version 1.1 (ADR-0019) adds your approved entries: [`ExportDocument::projects`],
 //! [`RangeSummary::entries`] and [`Day::entries`]. They are `None` in a 1.0 document and
 //! are then not serialized at all, so 1.0 output is unchanged.
+//!
+//! Version 1.2 (Stage 12) adds your development activity: [`PrivacyInfo::development_activity`],
+//! [`ExportDocument::repositories`], [`Day::activity`] and [`Entry::activity_ids`]. They
+//! are `None` in 1.0 and 1.1 documents, so those outputs are unchanged. An event says
+//! **what** you did, never how long: no field of it is a duration.
 
 use std::collections::BTreeMap;
 
@@ -27,6 +32,9 @@ pub const SCHEMA_ID: &str = "worklog-assistant/activity-export";
 pub const SCHEMA_VERSION: &str = "1.0";
 /// Value of [`ExportDocument::schema_version`] for a document with entries (ADR-0019).
 pub const SCHEMA_VERSION_1_1: &str = "1.1";
+/// Value of [`ExportDocument::schema_version`] for a document with entries and your
+/// development activity (Stage 12).
+pub const SCHEMA_VERSION_1_2: &str = "1.2";
 /// Value of [`Generator::name`].
 pub const GENERATOR_NAME: &str = "Worklog Assistant";
 
@@ -51,9 +59,13 @@ pub struct ExportDocument {
     pub summary: RangeSummary,
     /// Sessions overlapping the range, unclipped, in start order.
     pub sessions: Vec<Session>,
-    /// (1.1) Projects used by an exported entry, in id order.
+    /// (1.1) Projects used by an exported entry, in id order. (1.2) Also those used by
+    /// an activity event or repository.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projects: Option<Vec<Project>>,
+    /// (1.2) Repositories used by an activity event, in id order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repositories: Option<Vec<Repository>>,
     /// One entry per local date in the range, including days without activity.
     pub days: Vec<Day>,
 }
@@ -116,6 +128,17 @@ pub struct PrivacyInfo {
     pub title_mode: TitleMode,
     /// Number of enabled rules per action.
     pub enabled_rules: RuleCounts,
+    /// (1.2) What the file says about your development activity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub development_activity: Option<DevelopmentActivityDetail>,
+}
+
+/// (1.2) What the file says about your development activity. Open enum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DevelopmentActivityDetail {
+    /// Your events with titles, branches, numbers and short SHAs ([`Day::activity`]).
+    Details,
 }
 
 /// Global window-title mode.
@@ -220,6 +243,9 @@ pub struct Day {
     pub applications: Vec<Application>,
     /// Recorded segments of the day in time order.
     pub timeline: Vec<TimelineEntry>,
+    /// (1.2) Your development events whose time falls in the day, in time order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<Vec<ActivityEvent>>,
     /// (1.1) Your approved entries of the day.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entries: Option<DayEntries>,
@@ -491,6 +517,13 @@ pub struct Entry {
     /// Your linked events, counted per kind code (`unknown` when the kind can no longer
     /// be read). Only kinds present.
     pub evidence: BTreeMap<String, u32>,
+    /// (1.2) The [`ActivityEvent::id`]s of the linked events that are in the file, in
+    /// id order. A linked event outside the exported days is counted in `evidence` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity_ids: Option<Vec<String>>,
+    /// (1.2) The ticket keys of those events, in order of first appearance, each once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket_keys: Option<Vec<String>>,
     /// What changed since you decided, each code once.
     pub changes: Vec<ChangeCode>,
 }
@@ -588,4 +621,96 @@ pub enum ChangeCode {
     EvidenceNotSeenUpstream,
     /// Your events could not be read when exporting.
     EvidenceUnavailable,
+}
+
+/// (1.2) A repository one of your events happened in. Its host, URL and any folder on
+/// your computer are never exported.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Repository {
+    /// File-local id (`r1`, `r2`, ...): not stable across exports.
+    pub id: String,
+    /// The provider hosting it; `null` when unknown or for a clone without remotes.
+    pub provider: Option<RepositoryProvider>,
+    /// Path on the provider (`group/project`, `owner/repo`), lowercase; `null` for a
+    /// clone without remotes.
+    pub path: Option<String>,
+    /// The [`Project::id`] it is linked to, or `null`.
+    pub project_id: Option<i64>,
+}
+
+/// (1.2) Provider hosting a repository. Open enum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RepositoryProvider {
+    /// GitHub.
+    Github,
+    /// GitLab.
+    Gitlab,
+}
+
+/// (1.2) Something you did in GitHub, GitLab or local Git. It says what you did and when,
+/// never how long: time comes only from entries and the timeline.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityEvent {
+    /// File-local id (`e1`, `e2`, ...): not stable across exports.
+    pub id: String,
+    /// Evidence kind code, as in [`Entry::evidence`] (`commit`, `pull_request`, ...).
+    pub kind: String,
+    /// A [`Repository::id`], or `null` when not known.
+    pub repository_id: Option<String>,
+    /// When it happened: author time (commit), creation (pull/merge request, comment),
+    /// submission (review), approval or request time.
+    #[serde(with = "timestamp")]
+    pub occurred_at: DateTime<Utc>,
+    /// What you did.
+    pub action: ActivityAction,
+    /// Number of the pull/merge request it is or belongs to; `null` for commits or when
+    /// the request is not stored.
+    pub number: Option<u64>,
+    /// Commit subject, or the title of the pull/merge request it is or belongs to.
+    pub title: Option<String>,
+    /// Current state of that pull/merge request (`open`, `closed`, `merged`, `locked`).
+    pub state: Option<String>,
+    /// Source branch of that pull/merge request.
+    pub source_branch: Option<String>,
+    /// Target branch of that pull/merge request.
+    pub target_branch: Option<String>,
+    /// First 7 characters of a commit's SHA; `null` otherwise.
+    pub short_sha: Option<String>,
+    /// Lines a commit added, when known.
+    pub lines_added: Option<u64>,
+    /// Lines a commit removed, when known.
+    pub lines_removed: Option<u64>,
+    /// Jira-style ticket keys (`PROJ-881`) in `title` and `sourceBranch`, in order of
+    /// first appearance, each once. Only what the text says: nothing checks the ticket.
+    pub ticket_keys: Vec<String>,
+    /// The [`Project::id`] it resolves to, or `null`.
+    pub project_id: Option<i64>,
+    /// [`Entry::id`]s of the approved entries in the file it is linked to, ascending;
+    /// empty when no approved entry covers it.
+    pub entry_ids: Vec<i64>,
+}
+
+/// (1.2) What you did in an [`ActivityEvent`]. Open enum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityAction {
+    /// You authored a commit.
+    Committed,
+    /// You opened a pull or merge request.
+    Opened,
+    /// You submitted a review (commented, requested changes, or dismissed).
+    Reviewed,
+    /// You approved: an approving GitHub review or a GitLab approval.
+    Approved,
+    /// You withdrew a GitLab approval.
+    Unapproved,
+    /// You commented on a pull or merge request.
+    Commented,
+    /// You asked someone to review (who is never exported).
+    ReviewRequested,
+    /// You removed a review request.
+    ReviewRequestRemoved,
 }

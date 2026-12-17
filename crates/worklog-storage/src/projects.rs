@@ -336,16 +336,16 @@ fn local_clone_id(text: &str) -> rusqlite::Result<LocalCloneId> {
 }
 
 /// A local clone row with the repositories it stands for.
-struct CloneInfo {
+pub(crate) struct CloneInfo {
     id: LocalCloneId,
     path: String,
-    excluded: bool,
-    repositories: Vec<RepositoryRef>,
+    pub(crate) excluded: bool,
+    pub(crate) repositories: Vec<RepositoryRef>,
 }
 
 /// Every local clone by row id, with its repositories (its remotes, or itself when it
 /// has none).
-fn clone_infos(conn: &Connection) -> Result<BTreeMap<i64, CloneInfo>, StoreError> {
+pub(crate) fn clone_infos(conn: &Connection) -> Result<BTreeMap<i64, CloneInfo>, StoreError> {
     let mut clones = BTreeMap::new();
     {
         let mut stmt = conn
@@ -395,7 +395,9 @@ fn clone_infos(conn: &Connection) -> Result<BTreeMap<i64, CloneInfo>, StoreError
 }
 
 /// Every repository link.
-fn repository_links(conn: &Connection) -> Result<Vec<(ProjectId, RepositoryRef)>, StoreError> {
+pub(crate) fn repository_links(
+    conn: &Connection,
+) -> Result<Vec<(ProjectId, RepositoryRef)>, StoreError> {
     let mut stmt = conn
         .prepare(
             "SELECT pr.project_id, r.host, r.port, r.path, c.worktree_key

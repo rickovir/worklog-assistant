@@ -6,19 +6,26 @@
 //! [`write_export`]. The file format is defined by the [`v1`] module.
 //!
 //! [`build_export_with_entries`] also adds your approved entries (schema 1.1,
-//! ADR-0019) from an [`EntryInput`].
+//! ADR-0019) from an [`EntryInput`]; [`build_export_with_activity`] also adds your
+//! development activity (schema 1.2, Stage 12) from an [`ActivityInput`].
 #![forbid(unsafe_code)]
 
+mod activity;
 mod build;
 mod entries;
 mod error;
 mod range;
+mod ticket;
 pub mod timestamp;
 pub mod v1;
 mod write;
 
+pub use activity::{
+    ActivityEventInput, ActivityInput, RepositoryInput, SHORT_SHA_LEN, build_export_with_activity,
+};
 pub use build::{ExportOptions, build_export};
 pub use entries::{EntryInput, ProjectInfo, build_export_with_entries};
 pub use error::ExportError;
 pub use range::{DateRange, ExportDays, MAX_RANGE_DAYS};
+pub use ticket::ticket_keys;
 pub use write::{to_json, write_export};

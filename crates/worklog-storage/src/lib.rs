@@ -16,6 +16,7 @@ mod convert;
 mod day_decisions;
 mod day_review;
 mod evidence;
+mod export_activity;
 mod export_entries;
 mod git_collector;
 mod migrations;
@@ -63,6 +64,7 @@ pub use evidence::{
     PurgeSummary, RecordOutcome, RemoteRepositoryId, StoredEvidence, StoredLocalClone,
     StoredRemoteRepository, SyncRun,
 };
+pub use export_activity::{ActivityEvent, ActivityRepository, DevelopmentActivity};
 pub use export_entries::{EntriesSnapshot, EntryProject};
 pub use git_collector::{
     ConfiguredPath, GitRepositoryState, GitRepositoryStatus, HeadState, StoredGitIdentity,

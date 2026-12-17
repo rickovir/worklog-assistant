@@ -6,8 +6,8 @@ Claude Code through MCP to draft Jira worklogs.
 
 Status: Phase 1 (tracking engine, storage, Windows monitoring), Phase 2 (daily
 dashboard), Phase 3 (JSON export), Phase 3.5 (development evidence) and Phase 4 Stages 9
-(Day review entries, ADR-0018) and 10 (approved entries in the export, ADR-0019) are
-implemented.
+(Day review entries, ADR-0018), 10 (approved entries in the export, ADR-0019) and 12
+(development activity in the export, ADR-0020) are implemented.
 
 The app has a sidebar with six pages (Ctrl+1 to Ctrl+6) and follows the Windows light or
 dark theme, or the one you choose in Settings:
@@ -36,7 +36,16 @@ With **Include approved entries** (on by default) the file is schema 1.1 and add
 approved Day review entries: observed time and time added but not observed are kept in
 separate fields, drafts are counted but not exported, notes are included, and evidence
 is counted per kind without uids. With the switch off it writes the unchanged 1.0
-file. `docs/schema/activity-export-v1.md` covers 1.0 and 1.1 (ADR-0019).
+file.
+
+With **Include development activity (titles, branches, numbers)** as well (off by
+default, remembered for the next export) the file is schema 1.2 and adds your own
+commits, pull and merge requests, reviews, approvals and comments on those dates: titles,
+branches, numbers, 7-character commit IDs and Jira-style ticket keys, each linked to the
+approved entries it backs, so an AI can write worklog descriptions that match the time.
+Events never carry a duration, and the file never contains URLs, the server address,
+descriptions or comment text, file paths, full SHAs or other people.
+`docs/schema/activity-export-v1.md` covers 1.0, 1.1 (ADR-0019) and 1.2 (ADR-0020).
 
 ## Layout
 
@@ -55,7 +64,7 @@ crates/worklog-tracker          session lifecycle, aggregation, recovery (no Tau
 crates/worklog-windows-monitor  Win32 foreground window, process, idle, lock
 apps/desktop                    Tauri 2 + React + TypeScript + Tailwind
 docs/adr                        architecture decision records
-docs/schema                     export contract documentation and golden example
+docs/schema                     export contract documentation and golden examples
 ```
 
 ## Prerequisites
@@ -91,5 +100,7 @@ build.
   (ADR-0017).
 - Only entries you approved are exported, and time you added is never counted as
   observed (ADR-0019).
+- Development activity is exported only when you turn it on, only your own events, and
+  never from excluded repositories (ADR-0020).
 
 See `docs/adr/` for the design decisions.

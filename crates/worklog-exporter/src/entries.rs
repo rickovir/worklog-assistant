@@ -170,6 +170,8 @@ fn entry(
         unobserved_ms: sum(v1::RangeType::Unobserved),
         ranges,
         evidence,
+        activity_ids: None,
+        ticket_keys: None,
         changes: changes.into_iter().collect(),
     }
 }

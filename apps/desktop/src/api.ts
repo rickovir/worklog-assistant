@@ -135,7 +135,7 @@ export interface ExportResult {
   dayCount: number;
   sessionCount: number;
   activityCount: number;
-  /** "1.0", or "1.1" when approved entries were included. */
+  /** "1.0", "1.1" when approved entries were included, or "1.2" with your development activity too. */
   schemaVersion: string;
   /** Approved entries written (0 without entries). */
   entryCount: number;
@@ -143,6 +143,8 @@ export interface ExportResult {
   draftCount: number;
   /** Approved entries written with a change since you decided (0 without entries). */
   changedCount: number;
+  /** Your development events written (0 unless schema 1.2). */
+  eventCount: number;
 }
 
 /** Shape of every rejected command. */
@@ -654,10 +656,12 @@ export const api = {
    * Exports local dates `startDate..=endDate` ("YYYY-MM-DD", at most 31 days) to a JSON
    * file chosen in the native Save dialog. Resolves to `null` when the dialog is cancelled.
    * With `includeEntries` the file also holds your approved entries (schema 1.1);
-   * without it the file is schema 1.0.
+   * without it the file is schema 1.0. With `includeActivity` as well it also holds your
+   * development activity: commits, pull/merge requests, reviews, approvals and comments
+   * (schema 1.2). `includeActivity` without `includeEntries` changes nothing.
    */
-  exportJson: (startDate: string, endDate: string, includeEntries: boolean) =>
-    invoke<ExportResult | null>("export_json", { startDate, endDate, includeEntries }),
+  exportJson: (startDate: string, endDate: string, includeEntries: boolean, includeActivity: boolean) =>
+    invoke<ExportResult | null>("export_json", { startDate, endDate, includeEntries, includeActivity }),
   takeRecoveredSessions: () => invoke<TrackingSession[]>("take_recovered_sessions"),
   getPrivacySettings: () => invoke<PrivacyPolicy>("get_privacy_settings"),
   setTitleMode: (mode: TitleCaptureMode) => invoke<PrivacyPolicy>("set_title_mode", { mode }),
