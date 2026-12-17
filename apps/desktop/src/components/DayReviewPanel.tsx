@@ -1,10 +1,11 @@
-// Day review (ADR-0018, Stages 9.5–9.6): the selected day's suggested worklog entries,
-// why each was suggested and how sure it is, and your entries. Accepting stores a draft
-// entry; rejecting keeps the time unallocated and marks the suggestion. Your entries are
-// edited, split, merged, approved and reopened in DayReviewEntries. Nothing is approved
-// without you, idle time is never treated as unproductive, and recorded activity and
-// the dashboard never change.
+// Day review (ADR-0018, Stages 9.5–9.6; UI Stage U5): the selected day's suggested
+// worklog entries, why each was suggested and how sure it is, and your entries.
+// Accepting stores a draft entry; rejecting keeps the time unallocated and marks the
+// suggestion. Your entries are edited, split, merged, approved and reopened in
+// DayReviewEntries. Nothing is approved without you, idle time is never treated as
+// unproductive, and recorded activity and the dashboard never change.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Check, Download, Info, RefreshCw, Sparkles, X } from "lucide-react";
 import {
   api,
   errorMessage,
@@ -16,15 +17,33 @@ import {
 } from "../api";
 import { CATEGORY_LABEL } from "../lib/categories";
 import { categoryLabel, projectLabel, type Names } from "../lib/reviewLabels";
-import { DayReviewEntries } from "./DayReviewEntries";
 import { formatDuration, formatTime } from "../lib/format";
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  Checkbox,
+  Disclosure,
+  Dot,
+  EmptyState,
+  NativeSelect,
+  Skeleton,
+  Spinner,
+  Tooltip,
+  cx,
+  useToast,
+  type Tone,
+} from "../ui";
+import { DayReviewEntries, type Act } from "./DayReviewEntries";
+import { ReviewSection as Section } from "./ReviewSection";
 
-const CONFIDENCE: Record<Confidence, { label: string; className: string }> = {
-  setByYou: { label: "Set by you", className: "bg-accent-soft text-accent-text" },
-  high: { label: "High", className: "bg-success-soft text-success" },
-  medium: { label: "Medium", className: "bg-info-soft text-info" },
-  low: { label: "Low", className: "bg-warn-soft text-warn" },
-  unresolved: { label: "Undecided", className: "bg-surface-2 text-muted" },
+const CONFIDENCE: Record<Confidence, { label: string; tone: Tone }> = {
+  setByYou: { label: "Set by you", tone: "accent" },
+  high: { label: "High", tone: "success" },
+  medium: { label: "Medium", tone: "info" },
+  low: { label: "Low", tone: "warn" },
+  unresolved: { label: "Undecided", tone: "neutral" },
 };
 
 const UNRESOLVED_REASON: Record<string, string> = {
@@ -100,12 +119,12 @@ export function explain(e: Explanation): string {
   }
 }
 
-function Badge({ confidence }: { confidence: Confidence }) {
+function ConfidenceBadge({ confidence }: { confidence: Confidence }) {
   const c = CONFIDENCE[confidence];
   return (
-    <span className={`rounded px-1.5 py-0.5 text-xs ${c.className}`} data-confidence={confidence}>
+    <Badge tone={c.tone} data-confidence={confidence}>
       {c.label}
-    </span>
+    </Badge>
   );
 }
 
@@ -117,23 +136,48 @@ interface Bar {
   end: string;
   className: string;
   title: string;
+  /** Highlighted together with the suggestion row of this id. */
+  suggestionId?: string;
 }
 
-function Lane({ label, bars, from, span }: { label: string; bars: Bar[]; from: number; span: number }) {
+function Lane({
+  label,
+  bars,
+  from,
+  span,
+  hovered,
+  onHover,
+  height = "h-5",
+}: {
+  label: string;
+  bars: Bar[];
+  from: number;
+  span: number;
+  hovered?: string | null;
+  onHover?: (id: string | null) => void;
+  height?: string;
+}) {
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-3">
       <span className="w-28 shrink-0 text-right text-xs text-muted">{label}</span>
-      <div className="relative h-4 flex-1 rounded bg-surface-2">
+      <div className={cx("relative flex-1 rounded-md bg-surface-2", height)}>
         {bars.map((b) => {
           const left = ((new Date(b.start).getTime() - from) / span) * 100;
           const width = Math.max(0.3, ((new Date(b.end).getTime() - new Date(b.start).getTime()) / span) * 100);
+          const lit = hovered != null && b.suggestionId === hovered;
           return (
-            <div
-              key={b.key}
-              className={`absolute top-0 h-4 rounded-sm ${b.className}`}
-              style={{ left: `${left}%`, width: `${width}%` }}
-              title={b.title}
-            />
+            <Tooltip key={b.key} content={b.title}>
+              <div
+                className={cx(
+                  "absolute top-0 h-full rounded-[4px] transition-shadow",
+                  b.className,
+                  lit && "z-10 ring-2 ring-accent ring-offset-1 ring-offset-surface",
+                )}
+                style={{ left: `${left}%`, width: `${width}%` }}
+                onMouseEnter={b.suggestionId && onHover ? () => onHover(b.suggestionId!) : undefined}
+                onMouseLeave={b.suggestionId && onHover ? () => onHover(null) : undefined}
+              />
+            </Tooltip>
           );
         })}
       </div>
@@ -141,7 +185,26 @@ function Lane({ label, bars, from, span }: { label: string; bars: Bar[]; from: n
   );
 }
 
-function ReviewTimeline({ review }: { review: DayReview }) {
+/** Hour ticks between `from` and `to` (every 2 h on long days). */
+function ticks(from: number, to: number): number[] {
+  const step = to - from > 10 * 3600_000 ? 2 : 1;
+  const first = new Date(from);
+  first.setMinutes(0, 0, 0);
+  first.setHours(first.getHours() + 1);
+  const out: number[] = [];
+  for (let t = first.getTime(); t < to; t += step * 3600_000) out.push(t);
+  return out;
+}
+
+function ReviewTimeline({
+  review,
+  hovered,
+  onHover,
+}: {
+  review: DayReview;
+  hovered: string | null;
+  onHover: (id: string | null) => void;
+}) {
   // The axis covers the observed span and any time you added outside it.
   const added = review.allocations.flatMap((v) => (v.allocation.unobserved ? [v.allocation.unobserved] : []));
   const bounds = [...(review.observedSpan ? [review.observedSpan] : []), ...added];
@@ -151,22 +214,24 @@ function ReviewTimeline({ review }: { review: DayReview }) {
     end: bounds.reduce((m, b) => (Date.parse(b.end) > Date.parse(m) ? b.end : m), bounds[0].end),
   };
   const from = new Date(span.start).getTime();
-  const total = Math.max(1, new Date(span.end).getTime() - from);
+  const to = new Date(span.end).getTime();
+  const total = Math.max(1, to - from);
   const range = (s: string, e: string) => `${formatTime(s)}–${formatTime(e)}`;
   const suggested: Bar[] = review.suggestions.flatMap((s) =>
     s.members.map((m, i) => ({
       key: `${s.suggestionId}-${i}`,
       start: m.start,
       end: m.end,
-      className: s.rejected ? "bg-slate-300" : "bg-sky-400",
+      className: s.rejected ? "bg-strong" : "bg-sky-400 dark:bg-sky-500",
       title: `${s.rejected ? "Rejected suggestion" : "Suggested"} ${range(m.start, m.end)}`,
+      suggestionId: s.suggestionId,
     })),
   );
   const yours: Bar[] = review.allocations
     .filter((v) => v.allocation.status !== "rejected")
     .flatMap((v) => {
       const a = v.allocation;
-      const className = a.status === "approved" ? "bg-emerald-600" : "bg-emerald-300";
+      const className = a.status === "approved" ? "bg-active" : "bg-active/45";
       const slices = a.slices.map((s, i) => ({
         key: `${a.id}-${i}`,
         start: s.start,
@@ -181,7 +246,7 @@ function ReviewTimeline({ review }: { review: DayReview }) {
               key: `${a.id}-u`,
               start: a.unobserved.start,
               end: a.unobserved.end,
-              className: "border border-dashed border-emerald-600 bg-surface",
+              className: "border border-dashed border-active bg-surface",
               title: `Added time (not observed) ${range(a.unobserved.start, a.unobserved.end)}`,
             },
           ]
@@ -192,50 +257,72 @@ function ReviewTimeline({ review }: { review: DayReview }) {
       key: `idle-${n}`,
       start: i.start,
       end: i.end,
-      className: "bg-strong",
+      className: i.reason === "locked" ? "bg-locked" : "bg-idle",
       title: `${i.reason === "locked" ? "Locked" : "Idle"} ${range(i.start, i.end)}`,
     })),
     ...review.excluded.map((x, n) => ({
       key: `excluded-${n}`,
       start: x.start,
       end: x.end,
-      className: "bg-slate-500",
+      className: "bg-muted/60",
       title: `Excluded application ${range(x.start, x.end)}`,
     })),
   ];
+  const pos = (t: number) => `${((t - from) / total) * 100}%`;
   return (
-    <div className="mt-3 space-y-1" data-timeline>
-      <Lane label="Suggested" bars={suggested} from={from} span={total} />
+    <div className="space-y-1.5" data-timeline>
+      <Lane label="Suggested" bars={suggested} from={from} span={total} hovered={hovered} onHover={onHover} />
       <Lane label="Your entries" bars={yours} from={from} span={total} />
       <Lane label="Idle and excluded" bars={other} from={from} span={total} />
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-3">
         <span className="w-28 shrink-0 text-right text-xs text-muted">Your events</span>
-        <div className="relative h-3 flex-1">
+        <div className="relative h-4 flex-1">
           {review.markers.map((m) => (
-            <div
-              key={m.uid}
-              className="absolute top-0 h-3 w-0.5 bg-evidence"
-              style={{ left: `${((new Date(m.occurredAt).getTime() - from) / total) * 100}%` }}
-              title={`${EVIDENCE_KIND[m.kind] ?? m.kind} at ${formatTime(m.occurredAt)}`}
-            />
+            <Tooltip key={m.uid} content={`${EVIDENCE_KIND[m.kind] ?? m.kind} at ${formatTime(m.occurredAt)}`}>
+              <div
+                className="absolute top-0 h-4 w-1 -translate-x-1/2 rounded-full bg-evidence"
+                style={{ left: pos(new Date(m.occurredAt).getTime()) }}
+              />
+            </Tooltip>
           ))}
         </div>
       </div>
-      <div className="flex justify-between pl-30 text-xs text-faint">
-        <span>{formatTime(span.start)}</span>
-        <span>{formatTime(span.end)}</span>
+      <div className="flex gap-3">
+        <span className="w-28 shrink-0" />
+        <div className="relative h-4 flex-1 text-xs text-faint tabular-nums">
+          <span className="absolute left-0">{formatTime(span.start)}</span>
+          {ticks(from, to).map((t) =>
+            (t - from) / total > 0.1 && (to - t) / total > 0.1 ? (
+              <span key={t} className="absolute -translate-x-1/2" style={{ left: pos(t) }}>
+                {new Date(t).toLocaleTimeString([], { hour: "numeric" })}
+              </span>
+            ) : null,
+          )}
+          <span className="absolute right-0">{formatTime(span.end)}</span>
+        </div>
       </div>
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 pt-1 pl-31 text-xs text-muted">
+        <li className="flex items-center gap-1.5"><Dot className="bg-sky-400 dark:bg-sky-500" /> Suggested</li>
+        <li className="flex items-center gap-1.5"><Dot className="bg-active/45" /> Draft</li>
+        <li className="flex items-center gap-1.5"><Dot className="bg-active" /> Approved</li>
+        <li className="flex items-center gap-1.5"><Dot className="bg-idle" /> Idle</li>
+        <li className="flex items-center gap-1.5"><Dot className="bg-locked" /> Locked</li>
+        <li className="flex items-center gap-1.5"><Dot className="bg-muted/60" /> Excluded</li>
+        <li className="flex items-center gap-1.5"><Dot className="bg-evidence" /> Your events</li>
+      </ul>
     </div>
   );
 }
 
-// ----- suggestions and entries --------------------------------------------------------
+// ----- suggestions --------------------------------------------------------------------
 
 function SuggestionRow({
   s,
   name,
   busy,
   rejectedEntry,
+  hovered,
+  onHover,
   onAccept,
   onReject,
   onUndo,
@@ -244,6 +331,8 @@ function SuggestionRow({
   name: Names;
   busy: boolean;
   rejectedEntry: number | null;
+  hovered: boolean;
+  onHover: (on: boolean) => void;
   onAccept: (projectId: number | null) => void;
   onReject: () => void;
   onUndo: (allocationId: number) => void;
@@ -252,121 +341,143 @@ function SuggestionRow({
   const [choice, setChoice] = useState<number | null>(null);
   const hasProject = s.project.status === "resolved" || choice !== null;
   const acceptable = !s.openSession && (hasProject || s.category.status === "suggested");
+  const whyNot = s.openSession
+    ? "Stop tracking first"
+    : acceptable
+      ? null
+      : candidates.length > 0
+        ? "Choose a project first"
+        : "Neither a project nor a category is suggested";
+  const interleaved = s.interleaved.activeMs > 0 || s.interleaved.idleMs > 0 || s.interleaved.unobservedMs > 0;
   return (
     <li
-      className={`border-t border-subtle py-2 ${s.rejected ? "opacity-60" : ""}`}
+      className={cx(
+        "rounded-lg border bg-surface px-4 py-3 transition-colors",
+        hovered ? "border-accent" : "border-subtle",
+        s.rejected && "opacity-60",
+      )}
       data-suggestion={s.suggestionId}
+      onMouseEnter={() => onHover(true)}
+      onMouseLeave={() => onHover(false)}
     >
-      <div className="flex flex-wrap items-baseline gap-2">
-        <span className="whitespace-nowrap font-mono text-xs text-muted">
-          {formatTime(s.start)}–{formatTime(s.end)}
-        </span>
-        <span className="font-medium">{formatDuration(s.durationMs)}</span>
-        <span>{projectLabel(s.project, name)}</span>
-        <span className="text-muted">·</span>
-        <span>{categoryLabel(s.category)}</span>
-        <Badge confidence={s.confidence.overall} />
-        {s.fragmented && <span className="rounded bg-warn-soft px-1.5 py-0.5 text-xs text-warn">Fragmented</span>}
-        {s.openSession && <span className="rounded bg-info-soft px-1.5 py-0.5 text-xs text-info">Running</span>}
-        {s.rejected && <span className="rounded bg-surface-2 px-1.5 py-0.5 text-xs text-muted">Rejected</span>}
-      </div>
-      <div className="mt-1 text-xs text-muted">
-        Project: {CONFIDENCE[s.confidence.project].label.toLowerCase()} · category:{" "}
-        {CONFIDENCE[s.confidence.category].label.toLowerCase()}
-        {(s.interleaved.activeMs > 0 || s.interleaved.idleMs > 0 || s.interleaved.unobservedMs > 0) && (
-          <>
-            {" "}
-            · between its windows: {formatDuration(s.interleaved.activeMs)} other work,{" "}
-            {formatDuration(s.interleaved.idleMs)} idle
-            {s.interleaved.unobservedMs > 0 && `, ${formatDuration(s.interleaved.unobservedMs)} not recorded`} (not
-            counted)
-          </>
-        )}
-      </div>
-      <ul className="mt-1 list-disc pl-5 text-xs text-muted">
-        {s.explanation.map((e, i) => (
-          <li key={i} data-code={e.code}>
-            {explain(e)}
-          </li>
-        ))}
-      </ul>
-      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-        {s.rejected ? (
-          rejectedEntry !== null && (
-            <button
-              type="button"
-              className="rounded border border-strong px-2 py-0.5"
-              disabled={busy}
-              onClick={() => onUndo(rejectedEntry)}
-            >
-              Undo rejection
-            </button>
-          )
-        ) : (
-          <>
-            {candidates.length > 0 && (
-              <label className="flex items-center gap-1 text-muted">
-                Project:
-                <select
-                  className="rounded border border-strong px-1 py-0.5"
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <span className="font-semibold text-fg tabular-nums">{formatDuration(s.durationMs)}</span>
+            <span className="text-sm text-muted tabular-nums">
+              {formatTime(s.start)}–{formatTime(s.end)}
+            </span>
+          </div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className={cx("font-medium", s.project.status === "resolved" ? "text-fg" : "text-muted")}>
+              {projectLabel(s.project, name)}
+            </span>
+            <span className="text-faint">·</span>
+            <span className="text-muted">{categoryLabel(s.category)}</span>
+            <ConfidenceBadge confidence={s.confidence.overall} />
+            {s.fragmented && <Badge tone="warn">Fragmented</Badge>}
+            {s.openSession && <Badge tone="info">Running</Badge>}
+            {s.rejected && <Badge>Rejected</Badge>}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {s.rejected ? (
+            rejectedEntry !== null && (
+              <Button size="sm" disabled={busy} onClick={() => onUndo(rejectedEntry)}>
+                Undo rejection
+              </Button>
+            )
+          ) : (
+            <>
+              {candidates.length > 0 && (
+                <NativeSelect
+                  size="sm"
+                  className="w-52!"
+                  aria-label="Project for this suggestion"
                   value={choice ?? ""}
                   onChange={(e) => setChoice(e.target.value === "" ? null : Number(e.target.value))}
                 >
-                  <option value="">{s.category.status === "suggested" ? "None (category only)" : "Choose…"}</option>
+                  <option value="">{s.category.status === "suggested" ? "No project (category only)" : "Choose project…"}</option>
                   {candidates.map((p) => (
                     <option key={p} value={p}>
                       {name(p)}
                     </option>
                   ))}
-                </select>
-              </label>
-            )}
-            <button
-              type="button"
-              className="rounded border border-emerald-600 bg-success-soft px-2 py-0.5 text-success disabled:opacity-50"
-              disabled={busy || !acceptable}
-              title={
-                s.openSession
-                  ? "Stop tracking first"
-                  : acceptable
-                    ? "Store as a draft entry"
-                    : "Neither a project nor a category is suggested"
-              }
-              onClick={() => onAccept(choice)}
-            >
-              Accept
-            </button>
-            <button
-              type="button"
-              className="rounded border border-strong px-2 py-0.5 disabled:opacity-50"
-              disabled={busy}
-              onClick={onReject}
-            >
-              Reject
-            </button>
-          </>
-        )}
+                </NativeSelect>
+              )}
+              <Button size="sm" variant="ghost" icon={<X size={14} />} disabled={busy} onClick={onReject}>
+                Reject
+              </Button>
+              <Tooltip content={whyNot ?? "Store as a draft entry"}>
+                {/* The span keeps the tooltip working while the button is disabled. */}
+                <span tabIndex={whyNot ? 0 : -1} className="inline-flex rounded-control">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<Check size={14} />}
+                    disabled={busy || !acceptable}
+                    onClick={() => onAccept(choice)}
+                  >
+                    Accept
+                  </Button>
+                </span>
+              </Tooltip>
+            </>
+          )}
+        </div>
       </div>
+      <Disclosure summary="Why?" className="mt-2">
+        <div className="rounded-md bg-surface-2 px-3 py-2 text-sm">
+          <p className="text-muted">
+            Project: {CONFIDENCE[s.confidence.project].label.toLowerCase()} · category:{" "}
+            {CONFIDENCE[s.confidence.category].label.toLowerCase()}
+          </p>
+          {interleaved && (
+            <p className="mt-1 text-muted">
+              Between its windows: {formatDuration(s.interleaved.activeMs)} other work,{" "}
+              {formatDuration(s.interleaved.idleMs)} idle
+              {s.interleaved.unobservedMs > 0 && `, ${formatDuration(s.interleaved.unobservedMs)} not recorded`} (not
+              counted)
+            </p>
+          )}
+          <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-fg/85">
+            {s.explanation.map((e, i) => (
+              <li key={i} data-code={e.code}>
+                {explain(e)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Disclosure>
     </li>
   );
 }
 
 // ----- the panel ----------------------------------------------------------------------
 
+const SUCCESS = {
+  accept: "Accepted as a draft entry",
+  reject: "Suggestion rejected; its time stays unallocated",
+  undo: "Rejection undone",
+};
+
 export function DayReviewPanel({
   date,
   refreshKey,
   onError,
+  onExport,
 }: {
   date: string;
   refreshKey: string;
   onError: (message: string) => void;
+  onExport: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const toast = useToast();
   const [review, setReview] = useState<DayReview | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [busy, setBusy] = useState(false);
   const [showRejected, setShowRejected] = useState(false);
+  const [hovered, setHovered] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setBusy(true);
@@ -382,24 +493,25 @@ export function DayReviewPanel({
   }, [date, onError]);
 
   useEffect(() => {
-    if (open) void refresh();
-  }, [open, refresh, refreshKey]);
+    void refresh();
+  }, [refresh, refreshKey]);
 
-  const act = useCallback(
+  const act: Act = useCallback(
     /** Runs a change and reloads the day; resolves to whether the change was stored. */
-    async (change: () => Promise<unknown>): Promise<boolean> => {
+    async (change, success) => {
       setBusy(true);
       let stored = true;
       try {
         await change();
+        if (success) toast.success(success);
       } catch (err) {
         stored = false;
-        onError(errorMessage(err));
+        toast.error("The change was not saved", errorMessage(err));
       }
       await refresh();
       return stored;
     },
-    [onError, refresh],
+    [refresh, toast],
   );
 
   const name = useCallback(
@@ -416,104 +528,147 @@ export function DayReviewPanel({
     return map;
   }, [review]);
 
-  const t = review?.totals;
+  // A review of another date is stale while the new one loads.
+  const current = review?.date === date ? review : null;
+  const t = current?.totals;
   const observedActivity = t ? t.suggestedMs + t.excludedMs + t.allocatedActivityMs : 0;
-  const pending = review?.suggestions.filter((s) => !s.rejected) ?? [];
-  const rejected = review?.suggestions.filter((s) => s.rejected) ?? [];
+  const pending = current?.suggestions.filter((s) => !s.rejected) ?? [];
+  const rejected = current?.suggestions.filter((s) => s.rejected) ?? [];
   const shown = showRejected ? [...pending, ...rejected] : pending;
 
-  return (
-    <details
-      className="mt-6 rounded-md border border-subtle bg-surface p-4"
-      onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
-    >
-      <summary className="cursor-pointer font-semibold">Day review</summary>
-      <p className="mt-1 text-xs text-muted">
-        Suggested worklog entries for {date}, built from your windows, your projects and category rules, and your own
-        development events. Accepting stores a draft entry; rejecting keeps the time unallocated. Edit, split, merge
-        and approve your entries below; every change is kept in the entry’s history. Idle time is shown, never counted
-        as unproductive; nothing is approved without you, and recorded activity and the dashboard never change.
+  const toolbar = (
+    <div className="mb-5 flex flex-wrap items-center gap-3">
+      <p className="min-w-0 flex-1 text-base text-muted">
+        Accept suggestions as drafts, then approve your entries. Idle time is shown, never judged.
       </p>
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-        <button
-          type="button"
-          className="rounded border border-subtle px-2 py-0.5"
-          disabled={busy}
-          onClick={() => void refresh()}
-        >
-          Refresh
-        </button>
-        <label className="flex items-center gap-1 text-muted">
-          <input type="checkbox" checked={showRejected} onChange={(e) => setShowRejected(e.target.checked)} />
-          Show rejected ({rejected.length})
-        </label>
-        {busy && <span className="text-muted">Loading…</span>}
-        {review && !review.evidenceAvailable && (
-          <span className="text-warn">Development events could not be read; shown without them.</span>
-        )}
-      </div>
+      {busy && <Spinner label="Loading…" />}
+      <Checkbox
+        label={`Show rejected (${rejected.length})`}
+        checked={showRejected}
+        onChange={(e) => setShowRejected(e.target.checked)}
+      />
+      <Button size="sm" icon={<RefreshCw size={14} />} disabled={busy} onClick={() => void refresh()}>
+        Refresh
+      </Button>
+      <Button size="sm" icon={<Download size={14} />} onClick={onExport}>
+        Export…
+      </Button>
+    </div>
+  );
 
-      {review && t && (
-        <>
-          <dl className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3 lg:grid-cols-6" data-overview>
-            {[
+  if (!current || !t) {
+    return (
+      <div data-review>
+        {toolbar}
+        <div className="space-y-4" aria-busy="true" aria-label="Loading">
+          <Skeleton className="h-24 rounded-card" />
+          <Skeleton className="h-36 rounded-card" />
+          <Skeleton className="h-48 rounded-card" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div data-review>
+      {toolbar}
+      <Disclosure summary="How suggestions work" className="-mt-3 mb-5">
+        <p className="max-w-3xl text-sm text-muted">
+          Suggested worklog entries for {date} are built from your windows, your projects and category rules, and your
+          own development events. Accepting stores a draft entry; rejecting keeps the time unallocated. Edit, split,
+          merge and approve your entries; every change is kept in the entry’s history. Idle time is shown, never
+          counted as unproductive; nothing is approved without you, and recorded activity and the Today page never
+          change.
+        </p>
+      </Disclosure>
+
+      {!current.evidenceAvailable && (
+        <Banner tone="warn" className="mb-4">
+          Development events could not be read; suggestions are shown without them.
+        </Banner>
+      )}
+
+      <Card className="p-5">
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 xl:grid-cols-6" data-overview>
+          {(
+            [
               ["Observed activity", observedActivity],
               ["In your entries", t.allocatedActivityMs],
               ["To review", t.suggestedMs],
               ["Idle (shown, not judged)", t.idleMs + t.allocatedIdleMs],
               ["Excluded applications", t.excludedMs],
               ["Added, not observed", t.unobservedManualMs],
-            ].map(([label, ms]) => (
-              <div key={label as string} className="rounded border border-subtle p-2">
-                <dt className="text-muted">{label}</dt>
-                <dd className="text-sm font-medium">{formatDuration(ms as number)}</dd>
-              </div>
-            ))}
-          </dl>
-          {t.liveTailMs > 0 && (
-            <p className="mt-1 text-xs text-muted">
-              Plus {formatDuration(t.liveTailMs)} still being tracked (not yet saved).
-            </p>
-          )}
-          {review.anomalyCount > 0 && (
-            <p className="mt-1 text-xs text-warn">
-              {plural(review.anomalyCount, "overlapping record")} found in the log; each instant is counted once.
-            </p>
-          )}
-          <ReviewTimeline review={review} />
+            ] as const
+          ).map(([label, ms]) => (
+            <div key={label}>
+              <dt className="text-xs font-medium tracking-wide text-muted uppercase">{label}</dt>
+              <dd className="mt-1 text-lg font-semibold text-fg tabular-nums">{formatDuration(ms)}</dd>
+            </div>
+          ))}
+        </dl>
+        {(t.liveTailMs > 0 || current.anomalyCount > 0) && (
+          <div className="mt-3 space-y-0.5 text-sm">
+            {t.liveTailMs > 0 && (
+              <p className="flex items-center gap-1.5 text-muted">
+                <Info size={14} aria-hidden /> Plus {formatDuration(t.liveTailMs)} still being tracked (not yet saved).
+              </p>
+            )}
+            {current.anomalyCount > 0 && (
+              <p className="text-warn">
+                {plural(current.anomalyCount, "overlapping record")} found in the log; each instant is counted once.
+              </p>
+            )}
+          </div>
+        )}
+        <div className="mt-5 border-t border-subtle pt-4">
+          <ReviewTimeline review={current} hovered={hovered} onHover={setHovered} />
+        </div>
+      </Card>
 
-          <h3 className="mt-4 text-sm font-semibold">Suggestions ({pending.length})</h3>
-          {shown.length === 0 && (
-            <p className="mt-1 text-xs text-muted">
-              {observedActivity === 0 ? "No activity recorded for this day." : "Nothing left to review."}
-            </p>
+      <div className="mt-6 grid gap-8 min-[1500px]:grid-cols-2">
+        <Section title="To review" count={pending.length}>
+          {shown.length === 0 ? (
+            <EmptyState
+              icon={observedActivity === 0 ? undefined : <Sparkles size={20} />}
+              title={observedActivity === 0 ? "No activity recorded for this day" : "Nothing left to review"}
+            >
+              {observedActivity === 0
+                ? "Suggestions appear here once tracking has recorded some work."
+                : "Approve your drafts to include them in the export."}
+            </EmptyState>
+          ) : (
+            <ul className="space-y-2">
+              {shown.map((s) => (
+                <SuggestionRow
+                  key={s.suggestionId}
+                  s={s}
+                  name={name}
+                  busy={busy}
+                  rejectedEntry={rejectedBySuggestion.get(s.suggestionId) ?? null}
+                  hovered={hovered === s.suggestionId}
+                  onHover={(on) => setHovered(on ? s.suggestionId : null)}
+                  onAccept={(projectId) =>
+                    void act(() => api.acceptSuggestion(date, s.suggestionId, projectId), SUCCESS.accept)
+                  }
+                  onReject={() => void act(() => api.rejectSuggestion(date, s.suggestionId), SUCCESS.reject)}
+                  onUndo={(id) => void act(() => api.deleteAllocation(id), SUCCESS.undo)}
+                />
+              ))}
+            </ul>
           )}
-          <ul className="mt-1">
-            {shown.map((s) => (
-              <SuggestionRow
-                key={s.suggestionId}
-                s={s}
-                name={name}
-                busy={busy}
-                rejectedEntry={rejectedBySuggestion.get(s.suggestionId) ?? null}
-                onAccept={(projectId) => void act(() => api.acceptSuggestion(date, s.suggestionId, projectId))}
-                onReject={() => void act(() => api.rejectSuggestion(date, s.suggestionId))}
-                onUndo={(id) => void act(() => api.deleteAllocation(id))}
-              />
-            ))}
-          </ul>
+        </Section>
 
-          <DayReviewEntries
-            review={review}
-            date={date}
-            projects={projects}
-            name={name}
-            busy={busy}
-            act={act}
-            showRejected={showRejected}
-          />
-        </>
-      )}
-    </details>
+        <DayReviewEntries
+          review={current}
+          date={date}
+          projects={projects}
+          name={name}
+          busy={busy}
+          act={act}
+          showRejected={showRejected}
+        />
+      </div>
+    </div>
   );
 }
+

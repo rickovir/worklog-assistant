@@ -353,6 +353,8 @@ function dayReview(date: string): DayReview {
           note: "Stand-up on the phone",
         }),
       ];
+  // One draft that changed since you decided, so the approve warning can be seen.
+  if (allocations[1]) allocations[1].changes = [{ code: "evidenceUnavailable" }];
   return {
     date,
     engineVersion: 1,

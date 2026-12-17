@@ -181,9 +181,7 @@ export default function App() {
       break;
     case "review":
       content = (
-        <PanelHost>
-          <DayReviewPanel date={date} refreshKey={refreshKey} onError={setError} />
-        </PanelHost>
+        <DayReviewPanel date={date} refreshKey={refreshKey} onError={setError} onExport={() => setExportOpen(true)} />
       );
       break;
     case "activity":

@@ -1,7 +1,7 @@
 # Worklog Assistant – UI revamp proposal
 
 - Status: **Approved** on 2026-12-17, decisions A–H as proposed (no bulk actions, no
-  mock-up first). U1 (foundations), U2 (component kit), U3 (app shell) and U4 (Today) implemented 2026-12-17; U5 next.
+  mock-up first). U1 (foundations), U2 (component kit), U3 (app shell), U4 (Today) and U5 (Review) implemented 2026-12-17; U6 next.
 - Date: 2026-12-17
 - Scope: the desktop frontend only (`apps/desktop/src`). The look, navigation and
   copy change; **behaviour does not**. No Rust, command, schema, storage or export
