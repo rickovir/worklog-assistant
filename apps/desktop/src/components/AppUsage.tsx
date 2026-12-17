@@ -1,6 +1,8 @@
 import { useState } from "react";
+import { AppWindow, Lock } from "lucide-react";
 import type { AppUsage as AppUsageRow } from "../api";
 import { formatDuration, percent, usageLabel } from "../lib/format";
+import { Button, Card, CardBody, CardHeader, Tooltip, cx } from "../ui";
 
 const TOP = 8;
 
@@ -10,38 +12,45 @@ export function AppUsage({ apps }: { apps: AppUsageRow[] }) {
   const max = apps[0]?.activeMs ?? 0;
 
   return (
-    <section className="min-w-0 rounded-md border border-slate-200 bg-white p-4" aria-label="Time per application">
-      <h3 className="font-semibold">Applications</h3>
-      {apps.length === 0 ? (
-        <p className="mt-2 text-slate-500">No active time on this day.</p>
-      ) : (
-        <ul className="mt-3 space-y-2">
-          {shown.map((app) => (
-            <li key={`${app.kind}:${app.key}`} title={app.executablePath ?? undefined}>
-              <div className="flex items-baseline gap-2">
-                <span
-                  className={`min-w-0 flex-1 truncate ${app.kind === "application" ? "font-medium" : "italic text-slate-500"}`}
-                >
+    <Card aria-label="Time per application">
+      <CardHeader title="Applications" icon={<AppWindow size={18} />} description="Active time per application." />
+      <CardBody>
+        {apps.length === 0 ? (
+          <p className="text-muted">No active time on this day.</p>
+        ) : (
+          <ul className="space-y-3">
+            {shown.map((app) => {
+              const excluded = app.kind !== "application";
+              const label = (
+                <span className={cx("min-w-0 flex-1 truncate", excluded ? "text-muted italic" : "font-medium text-fg")}>
+                  {excluded && <Lock size={12} className="mr-1.5 inline -translate-y-px" aria-hidden />}
                   {usageLabel(app)}
                 </span>
-                <span className="tabular-nums">{formatDuration(app.activeMs)}</span>
-                <span className="w-10 text-right tabular-nums text-slate-500">{percent(app.share)}</span>
-              </div>
-              <div className="mt-1 h-1.5 rounded-full bg-slate-100">
-                <div
-                  className={`h-1.5 rounded-full ${app.kind === "application" ? "bg-emerald-500" : "bg-slate-300"}`}
-                  style={{ width: `${max > 0 ? (app.activeMs / max) * 100 : 0}%` }}
-                />
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {apps.length > TOP && (
-        <button type="button" className="mt-3 text-xs text-slate-600 underline" onClick={() => setShowAll((v) => !v)}>
-          {showAll ? "Show top 8" : `Show all ${apps.length}`}
-        </button>
-      )}
-    </section>
+              );
+              return (
+                <li key={`${app.kind}:${app.key}`}>
+                  <div className="flex items-baseline gap-3">
+                    {app.executablePath ? <Tooltip content={app.executablePath}>{label}</Tooltip> : label}
+                    <span className="text-fg tabular-nums">{formatDuration(app.activeMs)}</span>
+                    <span className="w-10 text-right text-sm text-faint tabular-nums">{percent(app.share)}</span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 rounded-full bg-surface-2">
+                    <div
+                      className={cx("h-1.5 rounded-full", excluded ? "bg-locked" : "bg-active")}
+                      style={{ width: `${max > 0 ? (app.activeMs / max) * 100 : 0}%` }}
+                    />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {apps.length > TOP && (
+          <Button size="sm" variant="ghost" className="mt-3 -ml-2.5" onClick={() => setShowAll((v) => !v)}>
+            {showAll ? `Show top ${TOP}` : `Show all ${apps.length}`}
+          </Button>
+        )}
+      </CardBody>
+    </Card>
   );
 }

@@ -1,0 +1,209 @@
+/* Design tokens (docs/proposals/phase-ui-revamp.md §3). Semantic colours per theme,
+   exposed to Tailwind with `@theme inline` so classes read as intent (bg-surface,
+   text-muted, border-subtle) and switch with `data-theme` on <html> (see useTheme).
+   Accent is for interaction; active / idle / locked are data colours and mean the
+   same everywhere. Idle is a neutral data colour, never a "bad" one. */
+
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+:root {
+  color-scheme: light;
+  --wl-bg: var(--color-slate-50);
+  --wl-surface: #ffffff;
+  --wl-surface-2: var(--color-slate-100);
+  --wl-border: var(--color-slate-200);
+  --wl-border-strong: var(--color-slate-300);
+  --wl-text: var(--color-slate-900);
+  --wl-muted: var(--color-slate-600);
+  --wl-faint: var(--color-slate-500);
+
+  --wl-accent: var(--color-indigo-600);
+  --wl-accent-hover: var(--color-indigo-700);
+  --wl-accent-soft: var(--color-indigo-50);
+  --wl-accent-fg: #ffffff;
+  --wl-accent-text: var(--color-indigo-700);
+
+  --wl-active: var(--color-emerald-500);
+  --wl-idle: var(--color-amber-400);
+  --wl-locked: var(--color-slate-400);
+  --wl-evidence: var(--color-violet-500);
+
+  --wl-success: var(--color-emerald-700);
+  --wl-success-soft: var(--color-emerald-50);
+  --wl-warn: var(--color-amber-800);
+  --wl-warn-soft: var(--color-amber-50);
+  --wl-danger: var(--color-rose-600);
+  --wl-danger-hover: var(--color-rose-700);
+  --wl-danger-text: var(--color-rose-700);
+  --wl-danger-soft: var(--color-rose-50);
+  --wl-info: var(--color-sky-800);
+  --wl-info-soft: var(--color-sky-50);
+
+  --wl-shadow-pop: 0 8px 24px -6px rgb(15 23 42 / 0.18), 0 2px 6px -2px rgb(15 23 42 / 0.08);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --wl-bg: #0b0d12;
+  --wl-surface: var(--color-slate-900);
+  --wl-surface-2: var(--color-slate-800);
+  --wl-border: var(--color-slate-800);
+  --wl-border-strong: var(--color-slate-700);
+  --wl-text: var(--color-slate-100);
+  --wl-muted: var(--color-slate-400);
+  --wl-faint: color-mix(in oklab, var(--color-slate-400) 55%, var(--color-slate-500));
+
+  --wl-accent: var(--color-indigo-400);
+  --wl-accent-hover: var(--color-indigo-300);
+  --wl-accent-soft: color-mix(in oklab, var(--color-indigo-500) 18%, transparent);
+  --wl-accent-fg: var(--color-slate-950);
+  --wl-accent-text: var(--color-indigo-300);
+
+  --wl-active: var(--color-emerald-400);
+  --wl-idle: var(--color-amber-300);
+  --wl-locked: var(--color-slate-500);
+  --wl-evidence: var(--color-violet-400);
+
+  --wl-success: var(--color-emerald-300);
+  --wl-success-soft: color-mix(in oklab, var(--color-emerald-500) 15%, transparent);
+  --wl-warn: var(--color-amber-300);
+  --wl-warn-soft: color-mix(in oklab, var(--color-amber-500) 14%, transparent);
+  --wl-danger: var(--color-rose-500);
+  --wl-danger-hover: var(--color-rose-400);
+  --wl-danger-text: var(--color-rose-300);
+  --wl-danger-soft: color-mix(in oklab, var(--color-rose-500) 15%, transparent);
+  --wl-info: var(--color-sky-300);
+  --wl-info-soft: color-mix(in oklab, var(--color-sky-500) 15%, transparent);
+
+  --wl-shadow-pop: 0 10px 30px -8px rgb(0 0 0 / 0.6), 0 2px 8px -2px rgb(0 0 0 / 0.4);
+}
+
+@theme inline {
+  --color-canvas: var(--wl-bg);
+  --color-surface: var(--wl-surface);
+  --color-surface-2: var(--wl-surface-2);
+  --color-subtle: var(--wl-border);
+  --color-strong: var(--wl-border-strong);
+  --color-fg: var(--wl-text);
+  --color-muted: var(--wl-muted);
+  --color-faint: var(--wl-faint);
+
+  --color-accent: var(--wl-accent);
+  --color-accent-hover: var(--wl-accent-hover);
+  --color-accent-soft: var(--wl-accent-soft);
+  --color-accent-fg: var(--wl-accent-fg);
+  --color-accent-text: var(--wl-accent-text);
+
+  --color-active: var(--wl-active);
+  --color-idle: var(--wl-idle);
+  --color-locked: var(--wl-locked);
+  --color-evidence: var(--wl-evidence);
+
+  --color-success: var(--wl-success);
+  --color-success-soft: var(--wl-success-soft);
+  --color-warn: var(--wl-warn);
+  --color-warn-soft: var(--wl-warn-soft);
+  --color-danger: var(--wl-danger);
+  --color-danger-hover: var(--wl-danger-hover);
+  --color-danger-text: var(--wl-danger-text);
+  --color-danger-soft: var(--wl-danger-soft);
+  --color-info: var(--wl-info);
+  --color-info-soft: var(--wl-info-soft);
+
+  --shadow-pop: var(--wl-shadow-pop);
+}
+
+@theme {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+
+  /* Comfortable scale: base 14 px. */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.375rem;
+  --text-md: 1rem;
+  --text-md--line-height: 1.5rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.625rem;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.875rem;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 2.125rem;
+
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --radius-dialog: 14px;
+}
+
+@layer base {
+  html {
+    background-color: var(--wl-bg);
+    color: var(--wl-text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+  }
+
+  /* One visible focus ring for every control, keyboard only. */
+  :where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 2px solid var(--wl-accent);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: color-mix(in oklab, var(--wl-accent) 30%, transparent);
+  }
+
+  /* Native date/time pickers and selects follow the theme via color-scheme;
+     give native fields the theme's surface. */
+  input,
+  select,
+  textarea {
+    background-color: var(--wl-surface);
+    color: inherit;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* Motion for overlays (U2). Disabled by the reduced-motion rule above. */
+@theme {
+  --animate-wl-fade-in: wl-fade-in 150ms ease-out;
+  --animate-wl-pop-in: wl-pop-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-wl-drawer-in: wl-drawer-in 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-wl-toast-in: wl-toast-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-wl-fade-out: wl-fade-out 120ms ease-in forwards;
+
+  @keyframes wl-fade-in {
+    from { opacity: 0; }
+  }
+  @keyframes wl-fade-out {
+    to { opacity: 0; }
+  }
+  @keyframes wl-pop-in {
+    from { opacity: 0; transform: translate(-50%, -48%) scale(0.97); }
+  }
+  @keyframes wl-drawer-in {
+    from { transform: translateX(100%); }
+  }
+  @keyframes wl-toast-in {
+    from { opacity: 0; transform: translateY(8px); }
+  }
+}

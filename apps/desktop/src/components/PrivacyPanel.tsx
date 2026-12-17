@@ -1,7 +1,30 @@
-// Privacy settings: global title mode and rules. Moved from the Phase 1 UI unchanged,
-// except that it is now collapsed by default.
+// Privacy settings (UI Stage U8): whether window titles are recorded, and the rules that
+// exclude applications or hide their titles. Rules apply before anything is stored or
+// shown, and the summary at the top is the same one the export dialog shows.
 import { useState } from "react";
+import { Plus, ShieldCheck, X } from "lucide-react";
 import { api, type MatchKind, type PrivacyAction, type PrivacyPolicy } from "../api";
+import { privacySummary } from "../lib/privacy";
+import {
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  Field,
+  IconButton,
+  Input,
+  NativeSelect,
+  SectionLabel,
+  Switch,
+  cx,
+} from "../ui";
+
+const MATCH_LABEL: Record<MatchKind, string> = {
+  process_name: "Process name",
+  executable_path: "Executable path",
+  title_contains: "Title contains",
+};
 
 export function PrivacyPanel({
   policy,
@@ -13,78 +36,95 @@ export function PrivacyPanel({
   const [matchKind, setMatchKind] = useState<MatchKind>("process_name");
   const [action, setAction] = useState<PrivacyAction>("exclude");
   const [pattern, setPattern] = useState("");
+  const titles = policy.titleMode === "full";
 
   return (
-    <details className="mt-6 rounded-md border border-slate-200 bg-white p-4">
-      <summary className="cursor-pointer font-semibold">Privacy settings</summary>
-      <label className="mt-2 flex items-center gap-2">
-        <input
-          type="checkbox"
-          checked={policy.titleMode === "full"}
-          onChange={(e) => onChange(() => api.setTitleMode(e.target.checked ? "full" : "redacted"))}
+    <Card>
+      <CardHeader icon={<ShieldCheck size={18} />} title="Privacy" description={privacySummary(policy)} />
+      <CardBody className="space-y-6">
+        <Switch
+          checked={titles}
+          onCheckedChange={(on) => void onChange(() => api.setTitleMode(on ? "full" : "redacted"))}
+          label="Record window titles"
+          description={
+            titles
+              ? "Titles are stored where your rules allow; they help match windows to projects."
+              : "Only application names are stored. Matching windows to projects by title is not possible."
+          }
         />
-        Record window titles (rules below still apply)
-      </label>
 
-      <ul className="mt-3 space-y-1">
-        {policy.rules.map((rule) => (
-          <li key={rule.id} className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={rule.enabled}
-              onChange={(e) => onChange(() => api.setPrivacyRuleEnabled(rule.id!, e.target.checked))}
-            />
-            <span className="font-mono">{rule.pattern}</span>
-            <span className="text-slate-500">
-              ({rule.matchKind.replace("_", " ")} → {rule.action === "exclude" ? "exclude" : "redact title"})
-            </span>
-            <button
-              type="button"
-              className="ml-auto text-rose-600 hover:underline"
-              onClick={() => onChange(() => api.deletePrivacyRule(rule.id!))}
-            >
-              Remove
-            </button>
-          </li>
-        ))}
-        {policy.rules.length === 0 && <li className="text-slate-500">No privacy rules.</li>}
-      </ul>
+        <section>
+          <SectionLabel>Rules</SectionLabel>
+          <p className="mt-1 text-sm text-muted">
+            Exclude keeps only the time, as an excluded application, without its name or title; redact keeps the
+            application name but hides the title. Rules apply even when titles are recorded.
+          </p>
+          <ul className="mt-3 divide-y divide-subtle rounded-lg border border-subtle">
+            {policy.rules.map((rule) => (
+              <li
+                key={rule.id}
+                className={cx(
+                  "grid items-center gap-x-4 gap-y-1 px-3 py-2 sm:grid-cols-[auto_minmax(0,1fr)_9rem_7.5rem_auto]",
+                  !rule.enabled && "bg-surface-2/40",
+                )}
+                data-privacy-rule={rule.id}
+              >
+                <Switch
+                  checked={rule.enabled}
+                  onCheckedChange={(on) => void onChange(() => api.setPrivacyRuleEnabled(rule.id!, on))}
+                  label={<span className="sr-only">Rule {rule.pattern} is {rule.enabled ? "on" : "off"}</span>}
+                />
+                <span className={cx("truncate font-mono text-sm", rule.enabled ? "text-fg" : "text-muted")}>
+                  {rule.pattern}
+                </span>
+                <span className="text-sm text-muted">{MATCH_LABEL[rule.matchKind]}</span>
+                <span>
+                  <Badge tone={rule.action === "exclude" ? "danger" : "warn"}>
+                    {rule.action === "exclude" ? "Exclude" : "Redact title"}
+                  </Badge>
+                </span>
+                <IconButton
+                  label={`Remove rule ${rule.pattern}`}
+                  icon={<X size={14} />}
+                  onClick={() => void onChange(() => api.deletePrivacyRule(rule.id!))}
+                />
+              </li>
+            ))}
+            {policy.rules.length === 0 && <li className="px-3 py-2 text-sm text-muted">No privacy rules.</li>}
+          </ul>
+        </section>
 
-      <form
-        className="mt-3 flex flex-wrap items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!pattern.trim()) return;
-          onChange(() => api.addPrivacyRule(matchKind, pattern, action)).then(() => setPattern(""));
-        }}
-      >
-        <select
-          className="rounded border border-slate-300 px-2 py-1"
-          value={matchKind}
-          onChange={(e) => setMatchKind(e.target.value as MatchKind)}
+        <form
+          className="grid items-end gap-3 sm:grid-cols-[11rem_minmax(0,1fr)_10rem_auto]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!pattern.trim()) return;
+            void onChange(() => api.addPrivacyRule(matchKind, pattern, action)).then(() => setPattern(""));
+          }}
         >
-          <option value="process_name">Process name</option>
-          <option value="executable_path">Executable path</option>
-          <option value="title_contains">Title contains</option>
-        </select>
-        <input
-          className="min-w-48 flex-1 rounded border border-slate-300 px-2 py-1"
-          placeholder="e.g. KeePass.exe"
-          value={pattern}
-          onChange={(e) => setPattern(e.target.value)}
-        />
-        <select
-          className="rounded border border-slate-300 px-2 py-1"
-          value={action}
-          onChange={(e) => setAction(e.target.value as PrivacyAction)}
-        >
-          <option value="exclude">Exclude</option>
-          <option value="redact_title">Redact title</option>
-        </select>
-        <button type="submit" className="rounded-md bg-slate-800 px-3 py-1 text-white hover:bg-slate-900">
-          Add rule
-        </button>
-      </form>
-    </details>
+          <Field label="Match">
+            <NativeSelect value={matchKind} onChange={(e) => setMatchKind(e.target.value as MatchKind)}>
+              {(Object.keys(MATCH_LABEL) as MatchKind[]).map((k) => (
+                <option key={k} value={k}>
+                  {MATCH_LABEL[k]}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field label="Pattern">
+            <Input mono placeholder="e.g. KeePass.exe" value={pattern} onChange={(e) => setPattern(e.target.value)} />
+          </Field>
+          <Field label="Action">
+            <NativeSelect value={action} onChange={(e) => setAction(e.target.value as PrivacyAction)}>
+              <option value="exclude">Exclude</option>
+              <option value="redact_title">Redact title</option>
+            </NativeSelect>
+          </Field>
+          <Button type="submit" variant="primary" icon={<Plus size={16} />} disabled={!pattern.trim()}>
+            Add rule
+          </Button>
+        </form>
+      </CardBody>
+    </Card>
   );
 }
