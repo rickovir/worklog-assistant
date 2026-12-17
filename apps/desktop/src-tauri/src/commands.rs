@@ -215,6 +215,7 @@ fn entry_input(snapshot: EntriesSnapshot) -> (DayRecords, PrivacyPolicy, EntryIn
         changes,
         evidence_kinds,
         projects,
+        activity: _,
     } = snapshot;
     let input = EntryInput {
         allocations,

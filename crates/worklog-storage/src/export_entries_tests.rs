@@ -15,11 +15,18 @@ use worklog_correlation::{
     ActivityCategory, AllocationChange, AllocationId, AllocationStatus, RowRef, Slice,
     SuggestedProject, UnobservedRange,
 };
-use worklog_evidence::{EvidenceKind, RepositoryRef};
+use worklog_evidence::{
+    ChangeRequestAttributes, ChangeRequestState, EvidenceAttributes, EvidenceItem, EvidenceKind,
+    EvidenceRevision, EvidenceUid, HostedProvider, HostedRepository, RemoteRepository,
+    RepositoryRef, RevisionDraft,
+};
 
 use crate::allocation_tests::{Fixture, Seg, fixture, now, t};
 use crate::day_decisions::{EntryFields, ReviewDay};
-use crate::evidence_tests::{at, clone_with, commit, key, sighting};
+use crate::evidence_tests::{
+    UPSTREAM, at, clone_with, colleague, commit, key, pull_request, record, sighting,
+};
+use crate::export_activity::{ActivityEvent, ActivityRepository, DevelopmentActivity};
 use crate::store::SqliteStore;
 use crate::{OpenMode, StoreOptions};
 
@@ -211,7 +218,7 @@ fn the_snapshot_holds_while_another_connection_writes() {
 
     let mut written = None;
     let snapshot = reader
-        .entries_snapshot_with(&[f.day], || {
+        .entries_snapshot_with(&[f.day], crate::export_entries::Activity::Without, || {
             // The writer is never blocked by the open read (WAL).
             let second = entry(&mut writer, &f, 1);
             writer.approve_allocations(&[second], now()).unwrap();
@@ -342,6 +349,227 @@ fn linked_events_have_their_kind() {
     // stored item still names the kind.
     let kinds = crate::export_entries::linked_kinds(&f.store.conn, &snapshot.allocations, None);
     assert_eq!(kinds, snapshot.evidence_kinds);
+}
+
+// ----- development activity (schema 1.2) ------------------------------------------------
+
+/// A pull request someone else opened in `UPSTREAM` at 10:30.
+fn their_pull_request(id: u64) -> EvidenceRevision {
+    EvidenceRevision::new(
+        EvidenceItem::github_pull_request(id),
+        RevisionDraft {
+            occurred_at: at(10, 30),
+            repository: Some(RepositoryRef::Remote(key(UPSTREAM))),
+            url: None,
+            actor: colleague(),
+            attributes: EvidenceAttributes::ChangeRequest(ChangeRequestAttributes {
+                number: 9,
+                title: "Their change".to_owned(),
+                state: ChangeRequestState::Open,
+                draft: false,
+                created_at: at(10, 30),
+                updated_at: at(10, 30),
+                closed_at: None,
+                merged_at: None,
+                source_repository: None,
+                source_branch: "theirs".to_owned(),
+                target_branch: "main".to_owned(),
+                requested_reviewers: vec![],
+                commits: vec![],
+                commits_truncated: false,
+                body: None,
+            }),
+        },
+    )
+    .unwrap()
+}
+
+fn uids(activity: &DevelopmentActivity) -> Vec<&EvidenceUid> {
+    activity
+        .events
+        .iter()
+        .map(|e| e.revision.item().uid())
+        .collect()
+}
+
+#[test]
+fn activity_is_only_yours_and_only_on_the_exported_days() {
+    let mut f = crate::evidence_tests::fixture();
+    let clone = clone_with(r"C:\src\worklog-assistant", &[("origin", WORKLOG)]);
+    f.store.upsert_local_clone(&clone, at(8, 0)).unwrap();
+    let hosted = RemoteRepository::hosted(
+        key(UPSTREAM),
+        HostedRepository {
+            provider: HostedProvider::GitHub,
+            instance: "github.com".to_owned(),
+            provider_id: 7,
+            fork_parent: None,
+        },
+    )
+    .unwrap();
+    f.store.upsert_remote_repository(&hosted, at(8, 0)).unwrap();
+    let alpha = f.store.create_project("Alpha", at(8, 0)).unwrap();
+    f.store
+        .link_project_repository(alpha, &RepositoryRef::Remote(key(WORKLOG)), at(8, 0))
+        .unwrap();
+    let mine = pull_request(1001, "Fix overflow");
+    record(&mut f, &mine, at(12, 0));
+    record(&mut f, &their_pull_request(1002), at(12, 0));
+    let a = commit('a', 7);
+    f.store
+        .record_commit(f.git, f.git_run, &a, &sighting('a', &clone))
+        .unwrap();
+    let day = local_day_bounds(at(0, 0).date_naive(), &Utc).unwrap();
+
+    // Not asked for: not read.
+    assert_eq!(f.store.entries_snapshot(&[day]).unwrap().activity, None);
+
+    let activity = f
+        .store
+        .entries_snapshot_with_activity(&[day])
+        .unwrap()
+        .activity
+        .unwrap();
+    // Oldest first; the other person's pull request is not there.
+    assert_eq!(uids(&activity), [a.item().uid(), mine.item().uid()]);
+    let [commit_event, pr_event] = &activity.events[..] else {
+        unreachable!()
+    };
+    assert_eq!(commit_event.date, day.date);
+    assert_eq!(commit_event.revision, a);
+    assert_eq!(
+        commit_event.repository,
+        Some(RepositoryRef::Remote(key(WORKLOG)))
+    );
+    assert_eq!(commit_event.project, Some(alpha));
+    assert_eq!(pr_event.revision, mine);
+    assert_eq!(
+        pr_event.repository,
+        Some(RepositoryRef::Remote(key(UPSTREAM)))
+    );
+    assert_eq!(pr_event.project, None);
+    assert!(activity.events.iter().all(|e| e.revision.actor().is_me()));
+    assert_eq!(
+        activity.repositories,
+        [
+            ActivityRepository {
+                repository: RepositoryRef::Remote(key(WORKLOG)),
+                provider: None,
+                project: Some(alpha),
+            },
+            ActivityRepository {
+                repository: RepositoryRef::Remote(key(UPSTREAM)),
+                provider: Some(HostedProvider::GitHub),
+                project: None,
+            },
+        ]
+    );
+
+    // Only the exported days: the days around it have none, and no repositories.
+    let around = [
+        local_day_bounds(day.date - TimeDelta::days(1), &Utc).unwrap(),
+        local_day_bounds(day.date + TimeDelta::days(1), &Utc).unwrap(),
+    ];
+    for other in around {
+        let none = f
+            .store
+            .entries_snapshot_with_activity(&[other])
+            .unwrap()
+            .activity
+            .unwrap();
+        assert_eq!(none, DevelopmentActivity::default());
+    }
+    // Several days: each event is on its own day.
+    let three = f
+        .store
+        .entries_snapshot_with_activity(&[around[0], day, around[1]])
+        .unwrap()
+        .activity
+        .unwrap();
+    assert_eq!(three, activity);
+    assert_eq!(
+        f.store
+            .entries_snapshot_with_activity(&[])
+            .unwrap()
+            .activity
+            .unwrap(),
+        DevelopmentActivity::default()
+    );
+}
+
+#[test]
+fn events_of_excluded_repositories_and_clones_are_never_returned() {
+    let mut f = crate::evidence_tests::fixture();
+    let upstream = clone_with(r"C:\src\app", &[("upstream", UPSTREAM)]);
+    let local = clone_with(r"D:\work\app", &[]);
+    f.store.upsert_local_clone(&upstream, at(8, 0)).unwrap();
+    f.store.upsert_local_clone(&local, at(8, 0)).unwrap();
+    let pr = pull_request(1001, "Fix overflow");
+    record(&mut f, &pr, at(12, 0));
+    let (a, b) = (commit('a', 0), commit('b', 1));
+    for (revision, c, clone) in [
+        (&a, 'a', &upstream),
+        (&a, 'a', &local),
+        (&b, 'b', &upstream),
+    ] {
+        f.store
+            .record_commit(f.git, f.git_run, revision, &sighting(c, clone))
+            .unwrap();
+    }
+    let day = local_day_bounds(at(0, 0).date_naive(), &Utc).unwrap();
+    let read = |store: &SqliteStore| {
+        store
+            .entries_snapshot_with_activity(&[day])
+            .unwrap()
+            .activity
+            .unwrap()
+    };
+    let before = read(&f.store);
+    assert_eq!(
+        uids(&before),
+        [a.item().uid(), b.item().uid(), pr.item().uid()]
+    );
+    // A commit seen in a repository and in a clone without remotes: the repository
+    // comes first in identity order.
+    assert_eq!(
+        before.events[0].repository,
+        Some(RepositoryRef::Remote(key(UPSTREAM)))
+    );
+
+    // Rows left behind in an excluded repository and clone (exclusion purges them; the
+    // read checks the flags itself) are not returned.
+    f.store
+        .conn
+        .execute_batch(
+            "UPDATE remote_repositories SET excluded = 1;
+             UPDATE local_clones SET excluded = 1 WHERE worktree_path = 'C:\\src\\app';",
+        )
+        .unwrap();
+    let expected = DevelopmentActivity {
+        events: vec![ActivityEvent {
+            date: day.date,
+            revision: a.clone(),
+            project: None,
+            repository: Some(RepositoryRef::LocalOnly(local.id().clone())),
+        }],
+        repositories: vec![ActivityRepository {
+            repository: RepositoryRef::LocalOnly(local.id().clone()),
+            provider: None,
+            project: None,
+        }],
+    };
+    assert_eq!(read(&f.store), expected);
+
+    // Excluding it for real purges them; what is left is the same.
+    f.store
+        .exclude_remote_repository(&key(UPSTREAM), at(13, 0))
+        .unwrap();
+    assert_eq!(read(&f.store), expected);
+    assert!(f.store.current_evidence(b.item().uid()).unwrap().is_none());
+
+    // An excluded clone without remotes hides its commits too.
+    f.store.exclude_local_clone(local.id()).unwrap();
+    assert_eq!(read(&f.store), DevelopmentActivity::default());
 }
 
 // ----- timing ---------------------------------------------------------------------------

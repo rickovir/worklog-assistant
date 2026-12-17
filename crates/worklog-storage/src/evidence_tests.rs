@@ -39,7 +39,7 @@ pub(crate) fn key(url: &str) -> RemoteRepositoryKey {
     RemoteRepositoryKey::from_remote_url(url).unwrap()
 }
 
-fn colleague() -> Actor {
+pub(crate) fn colleague() -> Actor {
     Actor::Other(OtherPerson::new(Some("colleague"), Some(99)).unwrap())
 }
 

@@ -25,6 +25,7 @@ use crate::allocations::allocations_dated_in;
 use crate::category_rules::rules;
 use crate::day_review::contexts_of;
 use crate::evidence::evidence_kinds_in;
+use crate::export_activity::DevelopmentActivity;
 use crate::projects::projects_in;
 use crate::reporting::{record_snapshot_in, records_in};
 use crate::store::SqliteStore;
@@ -62,6 +63,9 @@ pub struct EntriesSnapshot {
     /// Every project, active and archived, by name (the exporter writes only those an
     /// exported entry uses).
     pub projects: Vec<EntryProject>,
+    /// Your events of the days and the repositories they use (schema 1.2), when asked
+    /// for with [`SqliteStore::entries_snapshot_with_activity`]; `None` otherwise.
+    pub activity: Option<DevelopmentActivity>,
 }
 
 impl SqliteStore {
@@ -76,7 +80,23 @@ impl SqliteStore {
     /// # Errors
     /// [`StoreError`] on backend failure of the rows, rules, decisions or projects.
     pub fn entries_snapshot(&self, days: &[DayWindow]) -> Result<EntriesSnapshot, StoreError> {
-        self.entries_snapshot_with(days, || {})
+        self.entries_snapshot_with(days, Activity::Without, || {})
+    }
+
+    /// [`Self::entries_snapshot`] with your development activity of `days` (schema 1.2,
+    /// Stage 12): your own events whose `occurred_at` falls in one of the days, as
+    /// current revisions, and the repositories they use, read in the same transaction.
+    /// Other people's events and events of excluded repositories are never returned.
+    ///
+    /// # Errors
+    /// As [`Self::entries_snapshot`], and [`StoreError`] when the events cannot be read:
+    /// unlike the linked kinds, a file that claims to list your activity must not
+    /// silently leave it out.
+    pub fn entries_snapshot_with_activity(
+        &self,
+        days: &[DayWindow],
+    ) -> Result<EntriesSnapshot, StoreError> {
+        self.entries_snapshot_with(days, Activity::With, || {})
     }
 
     /// [`Self::entries_snapshot`], running `between` after the records are read and
@@ -84,6 +104,7 @@ impl SqliteStore {
     pub(crate) fn entries_snapshot_with(
         &self,
         days: &[DayWindow],
+        activity: Activity,
         between: impl FnOnce(),
     ) -> Result<EntriesSnapshot, StoreError> {
         self.read_snapshot(|conn| {
@@ -114,6 +135,10 @@ impl SqliteStore {
                     archived: p.archived_at.is_some(),
                 })
                 .collect();
+            let activity = match activity {
+                Activity::With => Some(self.development_activity_in(conn, days)?),
+                Activity::Without => None,
+            };
             Ok(EntriesSnapshot {
                 records: range.records,
                 policy: range.policy,
@@ -121,6 +146,7 @@ impl SqliteStore {
                 changes: changes.changes,
                 evidence_kinds,
                 projects,
+                activity,
             })
         })
     }
@@ -184,6 +210,15 @@ impl SqliteStore {
         }
         Ok(out)
     }
+}
+
+/// Whether a snapshot reads your development activity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Activity {
+    /// Read it (schema 1.2).
+    With,
+    /// Leave it out (`activity: None`).
+    Without,
 }
 
 #[derive(Default)]
