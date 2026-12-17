@@ -198,7 +198,7 @@ function windowContext(date: string): WindowContextDay {
   return {
     date,
     resolvedSeconds: 265 * 60,
-    ambiguousSeconds: 0,
+    ambiguousSeconds: 77 * 60,
     unresolvedSeconds: 136 * 60,
     activities: [
       {
@@ -212,6 +212,12 @@ function windowContext(date: string): WindowContextDay {
         processName: "ms-teams.exe", windowTitle: "Sprint planning | Microsoft Teams", titleState: "full",
         status: "unresolved", projectId: null, projectIds: [], repository: null, basis: null,
         explanation: "Nothing in the title names a project", hits: [],
+      },
+      {
+        activityId: 104, startedAt: at(date, "10:48"), endedAt: at(date, "12:05"), seconds: 77 * 60,
+        processName: "chrome.exe", windowTitle: "Merge request !42 · Worklog / Portal shared auth", titleState: "full",
+        status: "ambiguous", projectId: null, projectIds: [1, 2], repository: null, basis: null,
+        explanation: "Several projects match", hits: [],
       },
     ],
   };
@@ -454,11 +460,28 @@ function handle(cmd: string, args: Args): unknown {
       return dayReview(date);
     case "allocation_history":
       return history(args!.allocationId as number);
+    case "create_project":
+    case "update_project":
+    case "set_project_archived":
+    case "delete_project":
+    case "assign_project_repository":
+    case "unassign_project_repository":
+    case "add_project_alias":
+    case "remove_project_alias":
+      console.info("[mockTauri]", cmd, args);
+      return projects;
     case "get_project_overview":
       return projects;
     case "get_window_context":
     case "set_activity_project":
       return windowContext(date);
+    case "add_category_rule":
+    case "set_category_rule_enabled":
+    case "set_category_rule_category":
+    case "remove_category_rule":
+    case "add_starter_category_rules":
+      console.info("[mockTauri]", cmd, args);
+      return categoryRules(date);
     case "get_category_rules":
       return categoryRules(date);
     case "get_git_overview":

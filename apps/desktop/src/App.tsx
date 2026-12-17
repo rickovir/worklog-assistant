@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage, type PrivacyPolicy, type TrackingSession } from "./api";
 import { AppUsage } from "./components/AppUsage";
-import { CategoryRulesPanel } from "./components/CategoryRulesPanel";
+import { CategoryDayCard, CategoryRulesPanel, type RulePrefill } from "./components/CategoryRulesPanel";
 import { DateNavigator, dateTitle } from "./components/DateNavigator";
 import { DayReviewPanel } from "./components/DayReviewPanel";
 import { ExportDialog } from "./components/ExportDialog";
@@ -62,6 +62,7 @@ export default function App() {
   const [exportOpen, setExportOpen] = useState(false);
   const [projectsTab, setProjectsTab] = useState<"projects" | "categories">("projects");
   const [sourcesTab, setSourcesTab] = useState<"git" | "github" | "gitlab">("git");
+  const [rulePrefill, setRulePrefill] = useState<RulePrefill | null>(null);
 
   const { status, running, busy, toggle } = useTracker(setError);
 
@@ -186,9 +187,18 @@ export default function App() {
       break;
     case "activity":
       content = (
-        <PanelHost>
+        <div className="space-y-6">
           <WindowContextPanel date={date} onError={setError} />
-        </PanelHost>
+          <CategoryDayCard
+            date={date}
+            onError={setError}
+            onCreateRule={(kind, pattern) => {
+              setRulePrefill({ kind, pattern, nonce: Date.now() });
+              setProjectsTab("categories");
+              navigate("projects");
+            }}
+          />
+        </div>
       );
       break;
     case "projects":
@@ -203,14 +213,10 @@ export default function App() {
           ]}
         >
           <TabPanel value="projects">
-            <PanelHost>
-              <ProjectsPanel onError={setError} />
-            </PanelHost>
+            <ProjectsPanel onError={setError} />
           </TabPanel>
           <TabPanel value="categories">
-            <PanelHost>
-              <CategoryRulesPanel date={date} onError={setError} />
-            </PanelHost>
+            <CategoryRulesPanel date={date} onError={setError} prefill={rulePrefill} />
           </TabPanel>
         </Tabs>
       );
