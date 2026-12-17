@@ -125,6 +125,16 @@ export function AppShell({
 }) {
   return (
     <div className="flex h-screen overflow-hidden bg-canvas text-base text-fg">
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-control bg-accent px-3 py-2 font-medium text-accent-fg focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById("main")?.focus();
+        }}
+      >
+        Skip to content
+      </a>
       <aside className="flex w-60 shrink-0 flex-col gap-4 border-r border-subtle bg-surface p-3 max-[900px]:w-16 max-[900px]:items-center max-[900px]:px-2">
         <div className="flex items-center gap-2 px-2 pt-1 max-[900px]:px-0">
           <span className="inline-flex size-7 items-center justify-center rounded-lg bg-accent text-accent-fg" aria-hidden>
@@ -191,7 +201,12 @@ export function PageHeader({
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-semibold text-fg">
             {title}
-            {subtitle && <span className="ml-3 text-md font-normal text-muted">{subtitle}</span>}
+            {subtitle && (
+              <>
+                <span className="sr-only">, </span>
+                <span className="ml-3 text-md font-normal text-muted">{subtitle}</span>
+              </>
+            )}
           </h1>
         </div>
         {actions && <div className="flex items-center gap-2">{actions}</div>}

@@ -1,7 +1,7 @@
 # Worklog Assistant – UI revamp proposal
 
 - Status: **Approved** on 2026-12-17, decisions A–H as proposed (no bulk actions, no
-  mock-up first). U1 (foundations), U2 (component kit), U3 (app shell), U4 (Today), U5 (Review), U6 (Export dialog), U7 (Projects & Activity) and U8 (Sources & Settings) implemented 2026-12-17; U9 next.
+  mock-up first). U1 (foundations), U2 (component kit), U3 (app shell), U4 (Today), U5 (Review), U6 (Export dialog), U7 (Projects & Activity), U8 (Sources & Settings) and U9 (polish and accessibility) implemented 2026-12-17; all stages done.
 - Date: 2026-12-17
 - Scope: the desktop frontend only (`apps/desktop/src`). The look, navigation and
   copy change; **behaviour does not**. No Rust, command, schema, storage or export
@@ -316,7 +316,7 @@ used. One commit per stage when you ask for it.
 | **U6. Export dialog** | `ExportPanel` → `Dialog`; entry points in sidebar and Review. | |
 | **U7. Projects & Activity** | `ProjectsPanel`, `CategoryRulesPanel`, `WindowContextPanel` restyled and split across the two pages. | |
 | **U8. Sources & Settings** | `GitPanel`, `GitHubPanel`, `GitLabPanel`, `PrivacyPanel`, Appearance, About. | |
-| **U9. Polish & a11y pass** | Keyboard walk-through of every page, contrast check of both themes, narrow-window check, remove dead code (`Header`, `Notices`, old `States`), README screenshots refreshed from the mocked frontend. | |
+| **U9. Polish & a11y pass** | Keyboard walk-through of every page, contrast check of both themes, narrow-window check, remove dead code (`Header`, `Notices`, old `States`), README screenshots refreshed from the mocked frontend. | Done: `Header` and `PanelHost` removed (`Notices` and `States` were restyled and stay in use); skip link, focus return from dialogs, faint text raised to 4.5:1; checked at 860 and 640 px. The README had no screenshots, so its page descriptions were updated instead. |
 
 Rough size: U1–U3 one session each; U5 is the largest (≈ the size of today's two review
 files); the others are mostly restyling.

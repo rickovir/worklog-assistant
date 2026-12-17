@@ -1,12 +1,33 @@
 // Dialog, ConfirmDialog and Drawer (a side sheet), all on Radix Dialog: focus is
 // trapped while open, Escape closes, focus returns to the trigger.
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Dialog as D } from "radix-ui";
 import { X } from "lucide-react";
 import { Button } from "./Button";
 import { cx } from "./cx";
 
 const overlay = "fixed inset-0 z-40 bg-slate-950/40 animate-wl-fade-in dark:bg-black/60";
+
+/**
+ * Our dialogs open from state, not from a Radix trigger, so Radix cannot know where focus
+ * came from. Remember the focused element when opening and return to it on close.
+ */
+function useReturnFocus() {
+  const from = useRef<HTMLElement | null>(null);
+  return {
+    onOpenAutoFocus: () => {
+      from.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    },
+    onCloseAutoFocus: (e: Event) => {
+      const target = from.current;
+      from.current = null;
+      if (target?.isConnected) {
+        e.preventDefault();
+        target.focus();
+      }
+    },
+  };
+}
 
 function CloseButton() {
   return (
@@ -38,11 +59,13 @@ export function Dialog({
   footer?: ReactNode;
   width?: "sm" | "md" | "lg";
 }) {
+  const returnFocus = useReturnFocus();
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
         <D.Overlay className={overlay} />
         <D.Content
+          {...returnFocus}
           className={cx(
             "fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col",
             "animate-wl-pop-in rounded-dialog border border-subtle bg-surface shadow-pop focus:outline-none",
@@ -137,11 +160,13 @@ export function Drawer({
   children: ReactNode;
   footer?: ReactNode;
 }) {
+  const returnFocus = useReturnFocus();
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
         <D.Overlay className={overlay} />
         <D.Content
+          {...returnFocus}
           className="fixed inset-y-0 right-0 z-50 flex w-[min(28rem,100vw)] animate-wl-drawer-in flex-col border-l border-subtle bg-surface shadow-pop focus:outline-none"
           {...(description ? {} : { "aria-describedby": undefined })}
         >

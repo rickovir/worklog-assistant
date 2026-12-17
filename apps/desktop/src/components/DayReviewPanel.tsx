@@ -4,7 +4,7 @@
 // suggestion. Your entries are edited, split, merged, approved and reopened in
 // DayReviewEntries. Nothing is approved without you, idle time is never treated as
 // unproductive, and recorded activity and the dashboard never change.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Download, Info, RefreshCw, Sparkles, X } from "lucide-react";
 import {
   api,
@@ -185,15 +185,47 @@ function Lane({
   );
 }
 
-/** Hour ticks between `from` and `to` (every 2 h on long days). */
-function ticks(from: number, to: number): number[] {
-  const step = to - from > 10 * 3600_000 ? 2 : 1;
+/** Hour ticks between `from` and `to`, at least `minGap` px apart on a `width` px axis. */
+function ticks(from: number, to: number, width: number, minGap = 52): number[] {
+  const hourPx = (width * 3600_000) / Math.max(1, to - from);
+  const step = [1, 2, 3, 4, 6, 12].find((s) => s * hourPx >= minGap) ?? 24;
   const first = new Date(from);
   first.setMinutes(0, 0, 0);
   first.setHours(first.getHours() + 1);
   const out: number[] = [];
   for (let t = first.getTime(); t < to; t += step * 3600_000) out.push(t);
   return out;
+}
+
+/** Start and end times, with hour marks wherever they fit without overlapping. */
+function Axis({ from, to, start, end }: { from: number; to: number; start: string; end: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const total = Math.max(1, to - from);
+  const px = (t: number) => ((t - from) / total) * width;
+  // Keep hour marks clear of the start and end labels.
+  const edge = 64;
+  return (
+    <div ref={ref} className="relative h-4 flex-1 text-xs text-faint tabular-nums">
+      <span className="absolute left-0">{formatTime(start)}</span>
+      {width > 0 &&
+        ticks(from, to, width).map((t) =>
+          px(t) >= edge && width - px(t) >= edge ? (
+            <span key={t} className="absolute -translate-x-1/2" style={{ left: px(t) }}>
+              {new Date(t).toLocaleTimeString([], { hour: "numeric" })}
+            </span>
+          ) : null,
+        )}
+      <span className="absolute right-0">{formatTime(end)}</span>
+    </div>
+  );
 }
 
 function ReviewTimeline({
@@ -289,17 +321,7 @@ function ReviewTimeline({
       </div>
       <div className="flex gap-3">
         <span className="w-28 shrink-0" />
-        <div className="relative h-4 flex-1 text-xs text-faint tabular-nums">
-          <span className="absolute left-0">{formatTime(span.start)}</span>
-          {ticks(from, to).map((t) =>
-            (t - from) / total > 0.1 && (to - t) / total > 0.1 ? (
-              <span key={t} className="absolute -translate-x-1/2" style={{ left: pos(t) }}>
-                {new Date(t).toLocaleTimeString([], { hour: "numeric" })}
-              </span>
-            ) : null,
-          )}
-          <span className="absolute right-0">{formatTime(span.end)}</span>
-        </div>
+        <Axis from={from} to={to} start={span.start} end={span.end} />
       </div>
       <ul className="flex flex-wrap gap-x-4 gap-y-1 pt-1 pl-31 text-xs text-muted">
         <li className="flex items-center gap-1.5"><Dot className="bg-sky-400 dark:bg-sky-500" /> Suggested</li>
@@ -361,7 +383,7 @@ function SuggestionRow({
       onMouseLeave={() => onHover(false)}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-64">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="font-semibold text-fg tabular-nums">{formatDuration(s.durationMs)}</span>
             <span className="text-sm text-muted tabular-nums">

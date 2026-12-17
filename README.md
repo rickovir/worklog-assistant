@@ -9,21 +9,33 @@ dashboard), Phase 3 (JSON export), Phase 3.5 (development evidence) and Phase 4 
 (Day review entries, ADR-0018) and 10 (approved entries in the export, ADR-0019) are
 implemented.
 
-The dashboard shows one local calendar day at a time: tracked, active and idle time, the
-number of sessions (interrupted ones flagged), time per application, the active/idle
-split, and a timeline per session with sleep gaps. Navigate with previous/next, Today,
-or the date picker. Day boundaries and all totals are computed in Rust (ADR-0006).
+The app has a sidebar with six pages (Ctrl+1 to Ctrl+6) and follows the Windows light or
+dark theme, or the one you choose in Settings:
 
-**Export JSON…** writes one day or an inclusive range of up to 31 days to a file chosen in
-the native Save dialog. The file follows the versioned contract in
-`docs/schema/activity-export-v1.md` (ADR-0007): integer millisecond durations, UTC
-timestamps, privacy rules applied, no process IDs or executable paths, and excluded
-applications without their names. The database is only read, in one snapshot.
+- **Today**: one local calendar day at a time: tracked, active and idle time, the number of
+  sessions (interrupted ones flagged), time per application, the active/idle split, a
+  timeline per session with sleep gaps, and how much of the day is left to review.
+- **Review**: suggested entries to accept or reject, and your draft and approved entries
+  to edit, split, merge and approve.
+- **Activity**: window activity by project, and time by category from your rules.
+- **Projects**: projects with their repositories and aliases, and category rules.
+- **Sources**: Local Git, GitHub and GitLab Self-Managed.
+- **Settings**: theme, privacy rules and About.
+
+Today, Review and Activity show one day: navigate with previous/next (Alt+Left/Right),
+Today (T) or the date picker. Day boundaries and all totals are computed in Rust
+(ADR-0006).
+
+**Export JSON…** (in the sidebar and on the Review page) writes one day or an inclusive
+range of up to 31 days to a file chosen in the native Save dialog. The file follows the
+versioned contract in `docs/schema/activity-export-v1.md` (ADR-0007): integer millisecond
+durations, UTC timestamps, privacy rules applied, no process IDs or executable paths, and
+excluded applications without their names. The database is only read, in one snapshot.
 
 With **Include approved entries** (on by default) the file is schema 1.1 and adds your
 approved Day review entries: observed time and time added but not observed are kept in
 separate fields, drafts are counted but not exported, notes are included, and evidence
-is counted per kind without uids. With the box unchecked it writes the unchanged 1.0
+is counted per kind without uids. With the switch off it writes the unchanged 1.0
 file. `docs/schema/activity-export-v1.md` covers 1.0 and 1.1 (ADR-0019).
 
 ## Layout
@@ -61,6 +73,12 @@ cd apps/desktop; npm install; npm run tauri dev
 ```
 
 The database lives in `%APPDATA%\com.worklogassistant.desktop\worklog.db`.
+
+To work on the interface without the app or your data, run `npm run dev` in `apps/desktop`
+and open http://localhost:1420 in a browser: in development, outside the app, the pages are
+filled from built-in example data (`src/dev/mockTauri.ts`) and nothing is read or written.
+Add `?kit` to the address to see every shared component. Neither is part of the release
+build.
 
 ## Guarantees
 

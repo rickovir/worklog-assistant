@@ -85,7 +85,7 @@ function EntryRow({ entry }: { entry: TimelineEntry }) {
 
   if (entry.kind === "gap") {
     return (
-      <li className={`${row} border-dashed bg-surface-2/60 text-faint`}>
+      <li className={`${row} border-dashed bg-surface-2/60 text-muted`}>
         {when}
         {length}
         <span className="min-w-0 flex-1 truncate italic">Not recorded (sleep or hibernate)</span>
