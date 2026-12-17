@@ -22,6 +22,7 @@ import { SummaryCards } from "./components/SummaryCards";
 import { Timeline } from "./components/Timeline";
 import { useDashboard } from "./hooks/useDashboard";
 import { useTracker } from "./hooks/useTracker";
+import { useTheme } from "./hooks/useTheme";
 import { todayKey } from "./lib/format";
 
 /** Follows the local calendar date; an open "today" view moves on at midnight. */
@@ -40,6 +41,7 @@ function useToday(onRollover: (previous: string, next: string) => void) {
 }
 
 export default function App() {
+  useTheme(); // follows the Windows theme (Settings override comes in U8)
   const [error, setError] = useState<string | null>(null);
   const [recovered, setRecovered] = useState<TrackingSession[]>([]);
   const [privacy, setPrivacy] = useState<PrivacyPolicy | null>(null);
@@ -105,7 +107,7 @@ export default function App() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 p-6 text-sm text-slate-900">
+    <main className="min-h-screen bg-canvas p-6 text-sm text-fg">
       <Header status={status} busy={busy} onToggle={toggleTracking} />
       <Notices
         recovered={recovered}
@@ -130,7 +132,7 @@ export default function App() {
         />
       )}
       {data && dashboard.error && (
-        <p className="mt-2 text-xs text-rose-700">
+        <p className="mt-2 text-xs text-danger-text">
           Showing the last loaded data; refreshing failed: {dashboard.error}
         </p>
       )}

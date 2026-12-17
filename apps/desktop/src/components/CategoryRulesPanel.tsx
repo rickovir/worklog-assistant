@@ -45,15 +45,15 @@ function RuleRow({
   onRemove: () => void;
 }) {
   return (
-    <li className="flex flex-wrap items-center gap-2 border-t border-slate-100 py-1.5 text-sm" data-rule={rule.id}>
+    <li className="flex flex-wrap items-center gap-2 border-t border-subtle py-1.5 text-sm" data-rule={rule.id}>
       <label className="flex items-center gap-1">
         <input type="checkbox" checked={rule.enabled} disabled={busy} onChange={(e) => onToggle(e.target.checked)} />
-        <span className="text-xs text-slate-500">{KIND_LABEL[rule.pattern.kind]}</span>
+        <span className="text-xs text-muted">{KIND_LABEL[rule.pattern.kind]}</span>
       </label>
       <span className="font-mono">{rule.pattern.value}</span>
-      <span className="text-slate-400">→</span>
+      <span className="text-faint">→</span>
       <select
-        className="rounded border border-slate-300 px-1 py-0.5 text-xs"
+        className="rounded border border-strong px-1 py-0.5 text-xs"
         value={rule.category}
         disabled={busy}
         onChange={(e) => onCategory(e.target.value as ActivityCategory)}
@@ -64,13 +64,13 @@ function RuleRow({
           </option>
         ))}
       </select>
-      {rule.origin === "starter" && <span className="text-xs text-slate-500">(starter)</span>}
-      <span className="text-xs text-slate-500">
+      {rule.origin === "starter" && <span className="text-xs text-muted">(starter)</span>}
+      <span className="text-xs text-muted">
         {rule.enabled ? `${duration(Math.floor(ms / 1000))} on this day` : "off"}
       </span>
       <button
         type="button"
-        className="ml-auto rounded border border-slate-200 px-2 py-0.5 text-xs"
+        className="ml-auto rounded border border-subtle px-2 py-0.5 text-xs"
         disabled={busy}
         onClick={onRemove}
       >
@@ -120,11 +120,11 @@ export function CategoryRulesPanel({ date, onError }: { date: string; onError: (
 
   return (
     <details
-      className="mt-6 rounded-md border border-slate-200 bg-white p-4"
+      className="mt-6 rounded-md border border-subtle bg-surface p-4"
       onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
     >
       <summary className="cursor-pointer font-semibold">Activity categories</summary>
-      <p className="mt-1 text-xs text-slate-500">
+      <p className="mt-1 text-xs text-muted">
         Categories come only from rules you add here: an application or a window-title keyword mapped to a category.
         Rules see only what your privacy rules keep. When rules of different categories match one window, it stays a
         conflict for you to settle. Idle time is shown but never categorized. Recorded activity and the dashboard never
@@ -140,19 +140,19 @@ export function CategoryRulesPanel({ date, onError }: { date: string; onError: (
             {day.categories.map((c) => (
               <li key={c.category} className="flex justify-between">
                 <span>{CATEGORY_LABEL[c.category]}</span>
-                <span className="text-slate-600">{duration(Math.floor(c.ms / 1000))}</span>
+                <span className="text-muted">{duration(Math.floor(c.ms / 1000))}</span>
               </li>
             ))}
-            <li className="flex justify-between text-amber-800">
+            <li className="flex justify-between text-warn">
               <span>Conflicting rules</span>
               <span>{duration(day.conflictSeconds)}</span>
             </li>
-            <li className="flex justify-between text-slate-600">
+            <li className="flex justify-between text-muted">
               <span>Unclassified</span>
               <span>{duration(day.unclassifiedSeconds)}</span>
             </li>
             {day.excludedSeconds > 0 && (
-              <li className="flex justify-between text-slate-500">
+              <li className="flex justify-between text-muted">
                 <span>Excluded applications</span>
                 <span>{duration(day.excludedSeconds)}</span>
               </li>
@@ -169,7 +169,7 @@ export function CategoryRulesPanel({ date, onError }: { date: string; onError: (
         }}
       >
         <select
-          className="rounded border border-slate-300 px-1 py-0.5"
+          className="rounded border border-strong px-1 py-0.5"
           value={kind}
           onChange={(e) => setKind(e.target.value as RuleMatchKind)}
         >
@@ -177,14 +177,14 @@ export function CategoryRulesPanel({ date, onError }: { date: string; onError: (
           <option value="title_keyword">Title keyword</option>
         </select>
         <input
-          className="min-w-0 flex-1 rounded border border-slate-300 px-2 py-0.5"
+          className="min-w-0 flex-1 rounded border border-strong px-2 py-0.5"
           placeholder={kind === "process_name" ? "e.g. Zoom.exe" : "e.g. sprint planning"}
           value={pattern}
           maxLength={100}
           onChange={(e) => setPattern(e.target.value)}
         />
         <select
-          className="rounded border border-slate-300 px-1 py-0.5"
+          className="rounded border border-strong px-1 py-0.5"
           value={category}
           onChange={(e) => setCategory(e.target.value as ActivityCategory)}
         >
@@ -196,7 +196,7 @@ export function CategoryRulesPanel({ date, onError }: { date: string; onError: (
         </select>
         <button
           type="submit"
-          className="rounded border border-slate-300 px-2 py-0.5"
+          className="rounded border border-strong px-2 py-0.5"
           disabled={busy || pattern.trim() === ""}
         >
           Add rule
@@ -204,7 +204,7 @@ export function CategoryRulesPanel({ date, onError }: { date: string; onError: (
       </form>
 
       {view && view.rules.length === 0 && (
-        <p className="mt-2 text-xs text-slate-500">No rules yet: all activity time is unclassified.</p>
+        <p className="mt-2 text-xs text-muted">No rules yet: all activity time is unclassified.</p>
       )}
       <ul className="mt-2">
         {view?.rules.map((rule) => (
@@ -221,10 +221,10 @@ export function CategoryRulesPanel({ date, onError }: { date: string; onError: (
       </ul>
 
       {view && view.missingStarterRules > 0 && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted">
           <button
             type="button"
-            className="rounded border border-slate-200 px-2 py-0.5"
+            className="rounded border border-subtle px-2 py-0.5"
             disabled={busy}
             onClick={() => void run(() => api.addStarterCategoryRules(date))}
           >
@@ -239,12 +239,12 @@ export function CategoryRulesPanel({ date, onError }: { date: string; onError: (
           <h3 className="text-sm font-semibold">Conflicts</h3>
           <ul className="text-xs">
             {day.conflicts.map((c) => (
-              <li key={c.activityId} className="border-t border-slate-100 py-1" data-conflict={c.activityId}>
+              <li key={c.activityId} className="border-t border-subtle py-1" data-conflict={c.activityId}>
                 <span>{c.processName ?? "Unknown application"}</span>
-                {c.windowTitle && <span className="text-slate-500"> — {c.windowTitle}</span>}
-                <span className="text-slate-500"> · {duration(c.seconds)} · </span>
-                <span className="text-amber-800">{c.categories.map((x) => CATEGORY_LABEL[x]).join(" or ")}</span>
-                <span className="text-slate-500"> (rules: {c.ruleIds.map(ruleName).join(", ")})</span>
+                {c.windowTitle && <span className="text-muted"> — {c.windowTitle}</span>}
+                <span className="text-muted"> · {duration(c.seconds)} · </span>
+                <span className="text-warn">{c.categories.map((x) => CATEGORY_LABEL[x]).join(" or ")}</span>
+                <span className="text-muted"> (rules: {c.ruleIds.map(ruleName).join(", ")})</span>
               </li>
             ))}
           </ul>
@@ -256,9 +256,9 @@ export function CategoryRulesPanel({ date, onError }: { date: string; onError: (
           <h3 className="text-sm font-semibold">Most unclassified time</h3>
           <ul className="text-xs">
             {day.unclassifiedApps.map((a) => (
-              <li key={a.processName ?? ""} className="flex justify-between border-t border-slate-100 py-1">
+              <li key={a.processName ?? ""} className="flex justify-between border-t border-subtle py-1">
                 <span>{a.processName ?? "Unknown application"}</span>
-                <span className="text-slate-500">{duration(a.seconds)}</span>
+                <span className="text-muted">{duration(a.seconds)}</span>
               </li>
             ))}
           </ul>
@@ -268,13 +268,13 @@ export function CategoryRulesPanel({ date, onError }: { date: string; onError: (
       <div className="mt-3 text-xs">
         <button
           type="button"
-          className="rounded border border-slate-200 px-2 py-0.5"
+          className="rounded border border-subtle px-2 py-0.5"
           disabled={busy}
           onClick={() => void refresh()}
         >
           Refresh
         </button>
-        {busy && <span className="ml-2 text-slate-500">Loading…</span>}
+        {busy && <span className="ml-2 text-muted">Loading…</span>}
       </div>
     </details>
   );

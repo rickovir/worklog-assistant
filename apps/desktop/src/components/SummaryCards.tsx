@@ -3,10 +3,10 @@ import { formatDuration } from "../lib/format";
 
 function Card({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
-    <div className="rounded-md border border-slate-200 bg-white p-4">
-      <div className="text-xs uppercase tracking-wide text-slate-500">{label}</div>
+    <div className="rounded-md border border-subtle bg-surface p-4">
+      <div className="text-xs uppercase tracking-wide text-muted">{label}</div>
       <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
-      {detail && <div className="mt-0.5 text-xs text-slate-500">{detail}</div>}
+      {detail && <div className="mt-0.5 text-xs text-muted">{detail}</div>}
     </div>
   );
 }

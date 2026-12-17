@@ -20,9 +20,9 @@ import { formatTime } from "../lib/format";
 
 const STATUS_LABEL: Record<SyncStatus, string> = { ok: "Synced", partial: "Partly synced", failed: "Failed" };
 const STATUS_CLASS: Record<SyncStatus, string> = {
-  ok: "bg-emerald-100 text-emerald-800",
-  partial: "bg-amber-100 text-amber-800",
-  failed: "bg-rose-100 text-rose-800",
+  ok: "bg-success-soft text-success",
+  partial: "bg-warn-soft text-warn",
+  failed: "bg-danger-soft text-danger-text",
 };
 
 function plural(n: number, one: string, many: string): string {
@@ -71,7 +71,7 @@ function TokenForm({ label, onSubmit }: { label: string; onSubmit: (token: strin
         autoComplete="off"
         spellCheck={false}
         aria-label="GitLab token"
-        className="min-w-64 flex-1 rounded border border-slate-300 px-2 py-1 font-mono text-xs"
+        className="min-w-64 flex-1 rounded border border-strong px-2 py-1 font-mono text-xs"
         placeholder="glpat-…"
         value={token}
         onChange={(e) => setToken(e.target.value)}
@@ -79,7 +79,7 @@ function TokenForm({ label, onSubmit }: { label: string; onSubmit: (token: strin
       <button
         type="submit"
         disabled={busy || !token.trim()}
-        className="rounded-md bg-slate-800 px-3 py-1 text-white hover:bg-slate-900 disabled:opacity-50"
+        className="rounded-md bg-accent px-3 py-1 text-accent-fg hover:bg-accent-hover disabled:opacity-50"
       >
         {busy ? "Checking…" : label}
       </button>
@@ -112,7 +112,7 @@ function ConnectForm({ onConnected, onError }: { onConnected: (r: GitLabTokenRes
       <input
         aria-label="GitLab address"
         spellCheck={false}
-        className="min-w-56 flex-1 rounded border border-slate-300 px-2 py-1 font-mono text-xs"
+        className="min-w-56 flex-1 rounded border border-strong px-2 py-1 font-mono text-xs"
         placeholder="https://gitlab.example.com:8443"
         value={baseUrl}
         onChange={(e) => setBaseUrl(e.target.value)}
@@ -122,7 +122,7 @@ function ConnectForm({ onConnected, onError }: { onConnected: (r: GitLabTokenRes
         autoComplete="off"
         spellCheck={false}
         aria-label="GitLab token"
-        className="min-w-56 flex-1 rounded border border-slate-300 px-2 py-1 font-mono text-xs"
+        className="min-w-56 flex-1 rounded border border-strong px-2 py-1 font-mono text-xs"
         placeholder="glpat-…"
         value={token}
         onChange={(e) => setToken(e.target.value)}
@@ -130,7 +130,7 @@ function ConnectForm({ onConnected, onError }: { onConnected: (r: GitLabTokenRes
       <button
         type="submit"
         disabled={busy || !baseUrl.trim() || !token.trim()}
-        className="rounded-md bg-slate-800 px-3 py-1 text-white hover:bg-slate-900 disabled:opacity-50"
+        className="rounded-md bg-accent px-3 py-1 text-accent-fg hover:bg-accent-hover disabled:opacity-50"
       >
         {busy ? "Checking…" : "Connect"}
       </button>
@@ -142,7 +142,7 @@ function AccessTable({ checks }: { checks: GitLabEndpointCheck[] }) {
   return (
     <table className="mt-1 w-full text-xs">
       <thead>
-        <tr className="text-left text-slate-500">
+        <tr className="text-left text-muted">
           <th className="py-0.5 pr-2 font-normal">Endpoint</th>
           <th className="py-0.5 pr-2 font-normal">Used for</th>
           <th className="py-0.5 font-normal">Access</th>
@@ -153,7 +153,7 @@ function AccessTable({ checks }: { checks: GitLabEndpointCheck[] }) {
           <tr key={check.endpoint} className="align-top">
             <td className="py-0.5 pr-2 font-mono">{check.endpoint}</td>
             <td className="py-0.5 pr-2">{check.purpose}</td>
-            <td className={`py-0.5 ${check.allowed ? "text-emerald-700" : "text-rose-700"}`}>
+            <td className={`py-0.5 ${check.allowed ? "text-success" : "text-danger-text"}`}>
               {check.allowed ? "allowed" : (check.errorDetail ?? "refused")}
             </td>
           </tr>
@@ -194,15 +194,15 @@ function ProjectRow({
             {STATUS_LABEL[project.status]}
           </span>
         ) : (
-          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">Not synced yet</span>
+          <span className="rounded bg-surface-2 px-1.5 py-0.5 text-xs text-muted">Not synced yet</span>
         )}
         <span className="font-mono text-xs">{project.path}</span>
-        {project.excluded && <span className="text-xs text-slate-500">(excluded; never synced)</span>}
+        {project.excluded && <span className="text-xs text-muted">(excluded; never synced)</span>}
         <span className="ml-auto flex shrink-0 gap-3">
           <button
             type="button"
             disabled={checking || !connection.tokenStored}
-            className="text-slate-600 hover:underline disabled:opacity-50"
+            className="text-muted hover:underline disabled:opacity-50"
             title="Call each endpoint the sync uses once and show whether it answered"
             onClick={check}
           >
@@ -210,7 +210,7 @@ function ProjectRow({
           </button>
           <button
             type="button"
-            className="text-rose-600 hover:underline"
+            className="text-danger-text hover:underline"
             title="Stop syncing it; evidence already collected stays"
             onClick={() => apply(() => api.setGitLabProjectSelected(connection.sourceId, project.path, false))}
           >
@@ -219,13 +219,13 @@ function ProjectRow({
         </span>
       </div>
       {project.lastSyncAt && (
-        <div className="mt-0.5 text-xs text-slate-500">
+        <div className="mt-0.5 text-xs text-muted">
           last sync {formatTime(project.lastSyncAt)} ·{" "}
           {plural(project.mergeRequestsSeen, "merge request", "merge requests")} updated ·{" "}
           {plural(project.itemsRecorded, "item", "items")} recorded
         </div>
       )}
-      {project.errorDetail && <p className="mt-1 text-xs text-rose-700">{project.errorDetail}</p>}
+      {project.errorDetail && <p className="mt-1 text-xs text-danger-text">{project.errorDetail}</p>}
       {checks && <AccessTable checks={checks} />}
     </li>
   );
@@ -296,17 +296,17 @@ function ConnectionCard({
   };
 
   return (
-    <div className="mt-3 rounded border border-slate-200 p-3">
+    <div className="mt-3 rounded border border-subtle p-3">
       <div className="flex flex-wrap items-center gap-3">
         <span className="font-semibold">{connection.username ?? "GitLab account"}</span>
-        <span className="text-xs text-slate-500">
+        <span className="text-xs text-muted">
           {connection.baseUrl ?? connection.instance} · connected {formatTime(connection.createdAt)}
         </span>
         <span className="ml-auto flex shrink-0 gap-3">
-          <button type="button" className="text-slate-600 hover:underline" onClick={() => setRotating(!rotating)}>
+          <button type="button" className="text-muted hover:underline" onClick={() => setRotating(!rotating)}>
             Replace token
           </button>
-          <button type="button" className="text-rose-600 hover:underline" onClick={remove}>
+          <button type="button" className="text-danger-text hover:underline" onClick={remove}>
             Remove connection
           </button>
           <button
@@ -320,7 +320,7 @@ function ConnectionCard({
         </span>
       </div>
       {!connection.tokenStored && (
-        <p className="mt-2 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+        <p className="mt-2 rounded border border-warn/30 bg-warn-soft p-2 text-xs text-warn">
           {connection.tokenError ??
             "The token is missing from Windows Credential Manager. Enter it again with Replace token."}
         </p>
@@ -342,18 +342,18 @@ function ConnectionCard({
         />
       )}
       {result && (
-        <p role="status" className="mt-2 rounded border border-slate-200 bg-slate-50 p-2">
+        <p role="status" className="mt-2 rounded border border-subtle bg-surface-2 p-2">
           {result}
         </p>
       )}
 
       <h4 className="mt-3 font-semibold">Projects</h4>
-      <ul className="mt-1 divide-y divide-slate-100">
+      <ul className="mt-1 divide-y divide-subtle">
         {connection.projects.map((project) => (
           <ProjectRow key={project.path} connection={connection} project={project} apply={apply} onError={onError} />
         ))}
         {connection.projects.length === 0 && (
-          <li className="py-2 text-slate-500">No projects chosen. Add one below, then Sync now.</li>
+          <li className="py-2 text-muted">No projects chosen. Add one below, then Sync now.</li>
         )}
       </ul>
       <form
@@ -364,7 +364,7 @@ function ConnectionCard({
         }}
       >
         <input
-          className="min-w-48 flex-1 rounded border border-slate-300 px-2 py-1 font-mono text-xs"
+          className="min-w-48 flex-1 rounded border border-strong px-2 py-1 font-mono text-xs"
           placeholder="group/project"
           list={`gitlab-local-${connection.sourceId}`}
           value={path}
@@ -377,31 +377,31 @@ function ConnectionCard({
               <option key={p} value={p} />
             ))}
         </datalist>
-        <button type="submit" className="rounded-md bg-slate-800 px-3 py-1 text-white hover:bg-slate-900">
+        <button type="submit" className="rounded-md bg-accent px-3 py-1 text-accent-fg hover:bg-accent-hover">
           Add project
         </button>
         <button
           type="button"
           disabled={loading || !connection.tokenStored}
-          className="rounded-md border border-slate-300 px-3 py-1 hover:bg-slate-100 disabled:opacity-50"
+          className="rounded-md border border-strong px-3 py-1 hover:bg-surface-2 disabled:opacity-50"
           onClick={loadVisible}
         >
           {loading ? "Loading…" : "Choose from GitLab…"}
         </button>
       </form>
       {visible && (
-        <div className="mt-2 max-h-64 overflow-y-auto rounded border border-slate-200 p-2">
-          {!visible.complete && <p className="text-xs text-amber-700">Showing the first 1,000; add others by path.</p>}
+        <div className="mt-2 max-h-64 overflow-y-auto rounded border border-subtle p-2">
+          {!visible.complete && <p className="text-xs text-warn">Showing the first 1,000; add others by path.</p>}
           <ul className="space-y-0.5">
             {visible.projects.map((p) => (
               <li key={p.path} className="flex items-center gap-2">
                 <input type="checkbox" checked={p.selected} onChange={(e) => select(p.path, e.target.checked)} />
                 <span className="font-mono text-xs">{p.path}</span>
-                {p.archived && <span className="text-xs text-slate-500">archived</span>}
+                {p.archived && <span className="text-xs text-muted">archived</span>}
               </li>
             ))}
             {visible.projects.length === 0 && (
-              <li className="text-xs text-slate-500">You are not a member of any project on this instance.</li>
+              <li className="text-xs text-muted">You are not a member of any project on this instance.</li>
             )}
           </ul>
         </div>
@@ -440,29 +440,29 @@ export function GitLabPanel({ onError }: { onError: (message: string) => void })
   if (!overview) return null;
 
   return (
-    <details className="mt-6 rounded-md border border-slate-200 bg-white p-4">
+    <details className="mt-6 rounded-md border border-subtle bg-surface p-4">
       <summary className="cursor-pointer font-semibold">GitLab Self-Managed</summary>
-      <p className="mt-2 text-xs text-slate-500">
+      <p className="mt-2 text-xs text-muted">
         Collects, from the projects you choose on your GitLab instance: merge requests, who wrote them, who was asked to
         review them, your comments, and your approvals and unapprovals. Being a requested reviewer is not counted as a
         review. Reads metadata only: never source code, diffs or file contents; other people are recorded by username,
         never by email. Text of your own merge requests and comments is {overview.storeOwnBodies ? "kept" : "not kept"}.
         Sync is manual and works whether or not tracking is running.
       </p>
-      <p className="mt-1 text-xs text-slate-500">
+      <p className="mt-1 text-xs text-muted">
         Use a personal access token with only the <strong>read_api</strong> scope, and at least the Reporter role in the
         projects. The token is kept only in Windows Credential Manager and is never shown again; tokens of the glab
         command-line tool are never read.
       </p>
 
       {notice && (
-        <div role="status" className="mt-2 rounded border border-slate-200 bg-slate-50 p-2 text-xs">
+        <div role="status" className="mt-2 rounded border border-subtle bg-surface-2 p-2 text-xs">
           Token for <strong>{notice.username}</strong> saved.
           {notice.version && <> GitLab {notice.version}.</>}
           {notice.scopes && <> Scopes: {notice.scopes.join(", ")}.</>}
           {notice.expires && <> It expires {notice.expires}.</>}
           {notice.warnings.map((w) => (
-            <p key={w} className="mt-1 text-amber-800">
+            <p key={w} className="mt-1 text-warn">
               {w}
             </p>
           ))}

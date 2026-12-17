@@ -1,7 +1,8 @@
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { addDays, formatLongDate } from "../lib/format";
 
 const navButton =
-  "rounded-md border border-slate-300 bg-white px-3 py-1 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40";
+  "inline-flex items-center rounded-md border border-strong bg-surface px-3 py-1 hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40";
 
 export function DateNavigator({
   date,
@@ -20,11 +21,11 @@ export function DateNavigator({
   return (
     <nav className="mt-6 flex flex-wrap items-center gap-2" aria-label="Choose day">
       <button type="button" className={navButton} onClick={() => onChange(addDays(date, -1))} aria-label="Previous day">
-        ◀
+        <ChevronLeft size={16} aria-hidden />
       </button>
       <h2 className="min-w-44 text-center text-base font-semibold">
         {isToday ? "Today" : formatLongDate(date)}
-        {isToday && <span className="ml-2 font-normal text-slate-500">{formatLongDate(date)}</span>}
+        {isToday && <span className="ml-2 font-normal text-muted">{formatLongDate(date)}</span>}
       </h2>
       <button
         type="button"
@@ -33,14 +34,14 @@ export function DateNavigator({
         disabled={date >= today}
         aria-label="Next day"
       >
-        ▶
+        <ChevronRight size={16} aria-hidden />
       </button>
       <button type="button" className={navButton} onClick={() => onChange(today)} disabled={isToday}>
         Today
       </button>
       <input
         type="date"
-        className="rounded-md border border-slate-300 bg-white px-2 py-1"
+        className="rounded-md border border-strong bg-surface px-2 py-1"
         value={date}
         max={today}
         onChange={(e) => {
@@ -49,7 +50,7 @@ export function DateNavigator({
         }}
         aria-label="Pick a date"
       />
-      {loading && <span className="text-xs text-slate-400">Updating…</span>}
+      {loading && <span className="text-xs text-faint">Updating…</span>}
       <button type="button" className={`${navButton} ml-auto`} onClick={onExport}>
         Export JSON…
       </button>

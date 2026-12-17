@@ -15,7 +15,7 @@ export function PrivacyPanel({
   const [pattern, setPattern] = useState("");
 
   return (
-    <details className="mt-6 rounded-md border border-slate-200 bg-white p-4">
+    <details className="mt-6 rounded-md border border-subtle bg-surface p-4">
       <summary className="cursor-pointer font-semibold">Privacy settings</summary>
       <label className="mt-2 flex items-center gap-2">
         <input
@@ -35,19 +35,19 @@ export function PrivacyPanel({
               onChange={(e) => onChange(() => api.setPrivacyRuleEnabled(rule.id!, e.target.checked))}
             />
             <span className="font-mono">{rule.pattern}</span>
-            <span className="text-slate-500">
+            <span className="text-muted">
               ({rule.matchKind.replace("_", " ")} → {rule.action === "exclude" ? "exclude" : "redact title"})
             </span>
             <button
               type="button"
-              className="ml-auto text-rose-600 hover:underline"
+              className="ml-auto text-danger-text hover:underline"
               onClick={() => onChange(() => api.deletePrivacyRule(rule.id!))}
             >
               Remove
             </button>
           </li>
         ))}
-        {policy.rules.length === 0 && <li className="text-slate-500">No privacy rules.</li>}
+        {policy.rules.length === 0 && <li className="text-muted">No privacy rules.</li>}
       </ul>
 
       <form
@@ -59,7 +59,7 @@ export function PrivacyPanel({
         }}
       >
         <select
-          className="rounded border border-slate-300 px-2 py-1"
+          className="rounded border border-strong px-2 py-1"
           value={matchKind}
           onChange={(e) => setMatchKind(e.target.value as MatchKind)}
         >
@@ -68,20 +68,20 @@ export function PrivacyPanel({
           <option value="title_contains">Title contains</option>
         </select>
         <input
-          className="min-w-48 flex-1 rounded border border-slate-300 px-2 py-1"
+          className="min-w-48 flex-1 rounded border border-strong px-2 py-1"
           placeholder="e.g. KeePass.exe"
           value={pattern}
           onChange={(e) => setPattern(e.target.value)}
         />
         <select
-          className="rounded border border-slate-300 px-2 py-1"
+          className="rounded border border-strong px-2 py-1"
           value={action}
           onChange={(e) => setAction(e.target.value as PrivacyAction)}
         >
           <option value="exclude">Exclude</option>
           <option value="redact_title">Redact title</option>
         </select>
-        <button type="submit" className="rounded-md bg-slate-800 px-3 py-1 text-white hover:bg-slate-900">
+        <button type="submit" className="rounded-md bg-accent px-3 py-1 text-accent-fg hover:bg-accent-hover">
           Add rule
         </button>
       </form>

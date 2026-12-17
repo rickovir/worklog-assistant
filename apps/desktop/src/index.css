@@ -1,1 +1,8 @@
-@import "tailwindcss";
+/* Tailwind split into its parts so the theme is emitted with theme(static): the design
+   tokens in styles/tokens.css refer to palette variables (var(--color-slate-200), …)
+   that Tailwind would otherwise drop when no utility class uses them. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme) theme(static);
+@import "tailwindcss/preflight.css" layer(base);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "./styles/tokens.css";

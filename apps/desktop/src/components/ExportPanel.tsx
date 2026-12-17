@@ -79,13 +79,13 @@ export function ExportPanel({
   }
 
   const radio = "flex items-center gap-2";
-  const input = "rounded-md border border-slate-300 bg-white px-2 py-1 disabled:opacity-50";
+  const input = "rounded-md border border-strong bg-surface px-2 py-1 disabled:opacity-50";
 
   return (
-    <section className="mt-4 rounded-md border border-slate-200 bg-white p-4" aria-label="Export JSON">
+    <section className="mt-4 rounded-md border border-subtle bg-surface p-4" aria-label="Export JSON">
       <div className="flex items-center justify-between">
         <h3 className="font-semibold">Export JSON</h3>
-        <button type="button" className="text-slate-500 hover:underline" onClick={onClose}>
+        <button type="button" className="text-muted hover:underline" onClick={onClose}>
           Close
         </button>
       </div>
@@ -119,7 +119,7 @@ export function ExportPanel({
               onChange={(e) => setEnd(e.target.value)}
               aria-label="Last day"
             />
-            {!invalid && <span className="text-slate-500">{days} days</span>}
+            {!invalid && <span className="text-muted">{days} days</span>}
           </div>
         )}
       </fieldset>
@@ -134,24 +134,24 @@ export function ExportPanel({
         Include approved entries (schema 1.1)
       </label>
       {includeEntries ? (
-        <p className="ml-6 mt-1 text-xs text-slate-600">
+        <p className="ml-6 mt-1 text-xs text-muted">
           Approved entries are included with their notes. Drafts are counted but not exported.
         </p>
       ) : (
-        <p className="ml-6 mt-1 text-xs text-slate-600">Only recorded activity is exported (schema 1.0).</p>
+        <p className="ml-6 mt-1 text-xs text-muted">Only recorded activity is exported (schema 1.0).</p>
       )}
 
-      <p className="mt-3 text-xs text-slate-600">{privacyNote(privacy)}</p>
+      <p className="mt-3 text-xs text-muted">{privacyNote(privacy)}</p>
       {running && to >= today && (
-        <p className="mt-1 text-xs text-slate-600">
+        <p className="mt-1 text-xs text-muted">
           The running session is included up to its last saved checkpoint (at most 30 s ago).
         </p>
       )}
-      {invalid && <p className="mt-2 text-xs text-rose-700">{invalid}</p>}
+      {invalid && <p className="mt-2 text-xs text-danger-text">{invalid}</p>}
 
       <button
         type="button"
-        className="mt-3 rounded-md bg-slate-800 px-3 py-1.5 font-medium text-white hover:bg-slate-900 disabled:opacity-50"
+        className="mt-3 rounded-md bg-accent px-3 py-1.5 font-medium text-accent-fg hover:bg-accent-hover disabled:opacity-50"
         disabled={busy || invalid !== null}
         onClick={runExport}
       >
@@ -159,7 +159,7 @@ export function ExportPanel({
       </button>
 
       {outcome?.kind === "saved" && (
-        <p role="status" className="mt-3 break-all rounded-md bg-emerald-50 p-2 text-emerald-900">
+        <p role="status" className="mt-3 break-all rounded-md bg-success-soft p-2 text-success">
           Saved {outcome.result.dayCount} day{outcome.result.dayCount > 1 ? "s" : ""} ·{" "}
           {outcome.result.sessionCount} session{outcome.result.sessionCount === 1 ? "" : "s"} ·{" "}
           {outcome.result.activityCount} activities
@@ -169,12 +169,12 @@ export function ExportPanel({
         </p>
       )}
       {outcome?.kind === "saved" && reviewNote(outcome.result) && (
-        <p className="mt-1 rounded-md bg-amber-50 p-2 text-xs text-amber-900" data-review-note>
+        <p className="mt-1 rounded-md bg-warn-soft p-2 text-xs text-warn" data-review-note>
           {reviewNote(outcome.result)}
         </p>
       )}
       {outcome?.kind === "error" && (
-        <p role="alert" className="mt-3 rounded-md bg-rose-50 p-2 text-rose-900">
+        <p role="alert" className="mt-3 rounded-md bg-danger-soft p-2 text-danger-text">
           Export failed: {outcome.message}
         </p>
       )}

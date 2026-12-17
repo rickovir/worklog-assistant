@@ -20,9 +20,9 @@ import { formatTime } from "../lib/format";
 
 const STATUS_LABEL: Record<SyncStatus, string> = { ok: "Synced", partial: "Partly synced", failed: "Failed" };
 const STATUS_CLASS: Record<SyncStatus, string> = {
-  ok: "bg-emerald-100 text-emerald-800",
-  partial: "bg-amber-100 text-amber-800",
-  failed: "bg-rose-100 text-rose-800",
+  ok: "bg-success-soft text-success",
+  partial: "bg-warn-soft text-warn",
+  failed: "bg-danger-soft text-danger-text",
 };
 
 function plural(n: number, one: string, many: string): string {
@@ -64,7 +64,7 @@ function TokenForm({ label, onSubmit }: { label: string; onSubmit: (token: strin
         autoComplete="off"
         spellCheck={false}
         aria-label="GitHub token"
-        className="min-w-64 flex-1 rounded border border-slate-300 px-2 py-1 font-mono text-xs"
+        className="min-w-64 flex-1 rounded border border-strong px-2 py-1 font-mono text-xs"
         placeholder="github_pat_…"
         value={token}
         onChange={(e) => setToken(e.target.value)}
@@ -72,7 +72,7 @@ function TokenForm({ label, onSubmit }: { label: string; onSubmit: (token: strin
       <button
         type="submit"
         disabled={busy || !token.trim()}
-        className="rounded-md bg-slate-800 px-3 py-1 text-white hover:bg-slate-900 disabled:opacity-50"
+        className="rounded-md bg-accent px-3 py-1 text-accent-fg hover:bg-accent-hover disabled:opacity-50"
       >
         {busy ? "Checking…" : label}
       </button>
@@ -84,7 +84,7 @@ function AccessTable({ checks }: { checks: EndpointCheck[] }) {
   return (
     <table className="mt-1 w-full text-xs">
       <thead>
-        <tr className="text-left text-slate-500">
+        <tr className="text-left text-muted">
           <th className="py-0.5 pr-2 font-normal">Endpoint</th>
           <th className="py-0.5 pr-2 font-normal">Used for</th>
           <th className="py-0.5 pr-2 font-normal">Access</th>
@@ -96,7 +96,7 @@ function AccessTable({ checks }: { checks: EndpointCheck[] }) {
           <tr key={check.endpoint} className="align-top">
             <td className="py-0.5 pr-2 font-mono">{check.endpoint}</td>
             <td className="py-0.5 pr-2">{check.purpose}</td>
-            <td className={`py-0.5 pr-2 ${check.allowed ? "text-emerald-700" : "text-rose-700"}`}>
+            <td className={`py-0.5 pr-2 ${check.allowed ? "text-success" : "text-danger-text"}`}>
               {check.allowed ? "allowed" : (check.errorDetail ?? "refused")}
             </td>
             <td className="py-0.5">{check.acceptedPermissions ?? "—"}</td>
@@ -136,15 +136,15 @@ function RepositoryRow({
         {repo.status ? (
           <span className={`rounded px-1.5 py-0.5 text-xs ${STATUS_CLASS[repo.status]}`}>{STATUS_LABEL[repo.status]}</span>
         ) : (
-          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">Not synced yet</span>
+          <span className="rounded bg-surface-2 px-1.5 py-0.5 text-xs text-muted">Not synced yet</span>
         )}
         <span className="font-mono text-xs">{repo.fullName}</span>
-        {repo.excluded && <span className="text-xs text-slate-500">(excluded; never synced)</span>}
+        {repo.excluded && <span className="text-xs text-muted">(excluded; never synced)</span>}
         <span className="ml-auto flex shrink-0 gap-3">
           <button
             type="button"
             disabled={checking || !connection.tokenStored}
-            className="text-slate-600 hover:underline disabled:opacity-50"
+            className="text-muted hover:underline disabled:opacity-50"
             title="Call each endpoint the sync uses once and show the permission GitHub names for it"
             onClick={check}
           >
@@ -152,7 +152,7 @@ function RepositoryRow({
           </button>
           <button
             type="button"
-            className="text-rose-600 hover:underline"
+            className="text-danger-text hover:underline"
             title="Stop syncing it; evidence already collected stays"
             onClick={() => apply(() => api.setGitHubRepositorySelected(connection.sourceId, repo.fullName, false))}
           >
@@ -161,13 +161,13 @@ function RepositoryRow({
         </span>
       </div>
       {repo.lastSyncAt && (
-        <div className="mt-0.5 text-xs text-slate-500">
+        <div className="mt-0.5 text-xs text-muted">
           last sync {formatTime(repo.lastSyncAt)} · {plural(repo.pullRequestsSeen, "pull request", "pull requests")}{" "}
           updated · {plural(repo.itemsRecorded, "item", "items")} recorded
           {repo.lastOkAt && repo.status !== "ok" && <> · last complete sync {formatTime(repo.lastOkAt)}</>}
         </div>
       )}
-      {repo.errorDetail && <p className="mt-1 text-xs text-rose-700">{repo.errorDetail}</p>}
+      {repo.errorDetail && <p className="mt-1 text-xs text-danger-text">{repo.errorDetail}</p>}
       {checks && <AccessTable checks={checks} />}
     </li>
   );
@@ -240,15 +240,15 @@ function ConnectionCard({
   };
 
   return (
-    <div className="mt-3 rounded border border-slate-200 p-3">
+    <div className="mt-3 rounded border border-subtle p-3">
       <div className="flex flex-wrap items-center gap-3">
         <span className="font-semibold">{connection.login ?? "GitHub account"}</span>
-        <span className="text-xs text-slate-500">github.com · connected {formatTime(connection.createdAt)}</span>
+        <span className="text-xs text-muted">github.com · connected {formatTime(connection.createdAt)}</span>
         <span className="ml-auto flex shrink-0 gap-3">
-          <button type="button" className="text-slate-600 hover:underline" onClick={() => setRotating(!rotating)}>
+          <button type="button" className="text-muted hover:underline" onClick={() => setRotating(!rotating)}>
             Replace token
           </button>
-          <button type="button" className="text-rose-600 hover:underline" onClick={remove}>
+          <button type="button" className="text-danger-text hover:underline" onClick={remove}>
             Remove connection
           </button>
           <button
@@ -262,7 +262,7 @@ function ConnectionCard({
         </span>
       </div>
       {!connection.tokenStored && (
-        <p className="mt-2 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+        <p className="mt-2 rounded border border-warn/30 bg-warn-soft p-2 text-xs text-warn">
           {connection.tokenError ??
             "The token is missing from Windows Credential Manager. Enter it again with Replace token."}
         </p>
@@ -284,18 +284,18 @@ function ConnectionCard({
         />
       )}
       {result && (
-        <p role="status" className="mt-2 rounded border border-slate-200 bg-slate-50 p-2">
+        <p role="status" className="mt-2 rounded border border-subtle bg-surface-2 p-2">
           {result}
         </p>
       )}
 
       <h4 className="mt-3 font-semibold">Repositories</h4>
-      <ul className="mt-1 divide-y divide-slate-100">
+      <ul className="mt-1 divide-y divide-subtle">
         {connection.repositories.map((repo) => (
           <RepositoryRow key={repo.fullName} connection={connection} repo={repo} apply={apply} onError={onError} />
         ))}
         {connection.repositories.length === 0 && (
-          <li className="py-2 text-slate-500">No repositories chosen. Add one below, then Sync now.</li>
+          <li className="py-2 text-muted">No repositories chosen. Add one below, then Sync now.</li>
         )}
       </ul>
       <form
@@ -306,7 +306,7 @@ function ConnectionCard({
         }}
       >
         <input
-          className="min-w-48 flex-1 rounded border border-slate-300 px-2 py-1 font-mono text-xs"
+          className="min-w-48 flex-1 rounded border border-strong px-2 py-1 font-mono text-xs"
           placeholder="owner/name"
           list={`github-local-${connection.sourceId}`}
           value={name}
@@ -319,22 +319,22 @@ function ConnectionCard({
               <option key={r} value={r} />
             ))}
         </datalist>
-        <button type="submit" className="rounded-md bg-slate-800 px-3 py-1 text-white hover:bg-slate-900">
+        <button type="submit" className="rounded-md bg-accent px-3 py-1 text-accent-fg hover:bg-accent-hover">
           Add repository
         </button>
         <button
           type="button"
           disabled={loading || !connection.tokenStored}
-          className="rounded-md border border-slate-300 px-3 py-1 hover:bg-slate-100 disabled:opacity-50"
+          className="rounded-md border border-strong px-3 py-1 hover:bg-surface-2 disabled:opacity-50"
           onClick={loadVisible}
         >
           {loading ? "Loading…" : "Choose from GitHub…"}
         </button>
       </form>
       {visible && (
-        <div className="mt-2 max-h-64 overflow-y-auto rounded border border-slate-200 p-2">
+        <div className="mt-2 max-h-64 overflow-y-auto rounded border border-subtle p-2">
           {!visible.complete && (
-            <p className="text-xs text-amber-700">Showing the first 1,000; add others by name.</p>
+            <p className="text-xs text-warn">Showing the first 1,000; add others by name.</p>
           )}
           <ul className="space-y-0.5">
             {visible.repositories.map((repo) => (
@@ -345,12 +345,12 @@ function ConnectionCard({
                   onChange={(e) => select(repo.fullName, e.target.checked)}
                 />
                 <span className="font-mono text-xs">{repo.fullName}</span>
-                {repo.private && <span className="text-xs text-slate-500">private</span>}
-                {repo.fork && <span className="text-xs text-slate-500">fork</span>}
+                {repo.private && <span className="text-xs text-muted">private</span>}
+                {repo.fork && <span className="text-xs text-muted">fork</span>}
               </li>
             ))}
             {visible.repositories.length === 0 && (
-              <li className="text-xs text-slate-500">
+              <li className="text-xs text-muted">
                 The token can see no repositories. On GitHub, give it access to the repositories you want.
               </li>
             )}
@@ -391,27 +391,27 @@ export function GitHubPanel({ onError }: { onError: (message: string) => void })
   if (!overview) return null;
 
   return (
-    <details className="mt-6 rounded-md border border-slate-200 bg-white p-4">
+    <details className="mt-6 rounded-md border border-subtle bg-surface p-4">
       <summary className="cursor-pointer font-semibold">GitHub</summary>
-      <p className="mt-2 text-xs text-slate-500">
+      <p className="mt-2 text-xs text-muted">
         Collects, from the repositories you choose: pull requests, who wrote them, your submitted reviews, your
         comments, and review requests that ask you or that you made. Being asked to review is not counted as a review.
         Reads metadata only: never source code, diffs or file contents; other people are recorded by login, never by
         email. Text of your own pull requests, reviews and comments is{" "}
         {overview.storeOwnBodies ? "kept" : "not kept"}. Sync is manual and works whether or not tracking is running.
       </p>
-      <p className="mt-1 text-xs text-slate-500">
+      <p className="mt-1 text-xs text-muted">
         Use a fine-grained personal access token with access to the chosen repositories and the repository permission{" "}
         <strong>Pull requests: Read</strong> (Metadata: Read is added automatically). The token is kept only in Windows
         Credential Manager and is never shown again.
       </p>
 
       {notice && (
-        <div role="status" className="mt-2 rounded border border-slate-200 bg-slate-50 p-2 text-xs">
+        <div role="status" className="mt-2 rounded border border-subtle bg-surface-2 p-2 text-xs">
           Token for <strong>{notice.login}</strong> saved.
           {notice.expires && <> It expires {notice.expires}.</>}
           {notice.warnings.map((w) => (
-            <p key={w} className="mt-1 text-amber-800">
+            <p key={w} className="mt-1 text-warn">
               {w}
             </p>
           ))}

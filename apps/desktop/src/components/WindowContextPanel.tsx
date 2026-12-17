@@ -14,9 +14,9 @@ const BASIS_LABEL = {
 } as const;
 
 const STATUS_CLASS = {
-  resolved: "bg-emerald-50 text-emerald-800",
-  ambiguous: "bg-amber-50 text-amber-800",
-  unresolved: "bg-slate-100 text-slate-600",
+  resolved: "bg-success-soft text-success",
+  ambiguous: "bg-warn-soft text-warn",
+  unresolved: "bg-surface-2 text-muted",
 } as const;
 
 type Filter = "all" | "resolved" | "ambiguous" | "unresolved";
@@ -54,12 +54,12 @@ function Row({
 }) {
   const manual = activity.basis === "manual";
   return (
-    <li className="border-t border-slate-100 py-2" data-activity={activity.activityId}>
+    <li className="border-t border-subtle py-2" data-activity={activity.activityId}>
       <div className="flex flex-wrap items-baseline gap-2">
-        <span className="whitespace-nowrap font-mono text-xs text-slate-500">
+        <span className="whitespace-nowrap font-mono text-xs text-muted">
           {time(activity.startedAt)}–{time(activity.endedAt)}
         </span>
-        <span className="text-xs text-slate-500">{duration(activity.seconds)}</span>
+        <span className="text-xs text-muted">{duration(activity.seconds)}</span>
         <span className="min-w-0 flex-1 break-words">{windowLabel(activity)}</span>
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
@@ -72,14 +72,14 @@ function Row({
                 : "Ambiguous"
               : "No project"}
         </span>
-        {activity.basis && <span className="text-slate-500">({BASIS_LABEL[activity.basis]})</span>}
-        <span className="text-slate-600">{activity.explanation}</span>
+        {activity.basis && <span className="text-muted">({BASIS_LABEL[activity.basis]})</span>}
+        <span className="text-muted">{activity.explanation}</span>
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-        <label className="flex items-center gap-1 text-slate-600">
+        <label className="flex items-center gap-1 text-muted">
           Assign:
           <select
-            className="rounded border border-slate-300 px-1 py-0.5"
+            className="rounded border border-strong px-1 py-0.5"
             value={manual && activity.projectId !== null ? String(activity.projectId) : ""}
             onChange={(e) => onAssign(activity.activityId, e.target.value === "" ? null : Number(e.target.value))}
           >
@@ -92,7 +92,7 @@ function Row({
           </select>
         </label>
         {activity.hits.length > 0 && activity.status !== "resolved" && (
-          <span className="text-slate-500">
+          <span className="text-muted">
             Names found:{" "}
             {activity.hits
               .map((h) => `${h.repository} (“${h.matched}”${h.strong ? "" : ", weak"})`)
@@ -149,11 +149,11 @@ export function WindowContextPanel({ date, onError }: { date: string; onError: (
 
   return (
     <details
-      className="mt-6 rounded-md border border-slate-200 bg-white p-4"
+      className="mt-6 rounded-md border border-subtle bg-surface p-4"
       onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
     >
       <summary className="cursor-pointer font-semibold">Window activity by project</summary>
-      <p className="mt-1 text-xs text-slate-500">
+      <p className="mt-1 text-xs text-muted">
         Which project each window of {date} belongs to, read from the application name and window title only, after
         your privacy rules. A title must name an assigned repository or contain a project&apos;s title keyword; short
         or common names never decide, several matches stay ambiguous, and nothing is guessed from what came before or
@@ -170,7 +170,7 @@ export function WindowContextPanel({ date, onError }: { date: string; onError: (
           <button
             key={f}
             type="button"
-            className={`rounded border px-2 py-0.5 ${filter === f ? "border-slate-500 bg-slate-100" : "border-slate-200"}`}
+            className={`rounded border px-2 py-0.5 ${filter === f ? "border-muted bg-surface-2" : "border-subtle"}`}
             onClick={() => setFilter(f)}
           >
             {f === "all" ? "All" : f[0].toUpperCase() + f.slice(1)} ({count(f)})
@@ -178,15 +178,15 @@ export function WindowContextPanel({ date, onError }: { date: string; onError: (
         ))}
         <button
           type="button"
-          className="rounded border border-slate-200 px-2 py-0.5"
+          className="rounded border border-subtle px-2 py-0.5"
           disabled={busy}
           onClick={() => void refresh()}
         >
           Refresh
         </button>
-        {busy && <span className="text-slate-500">Loading…</span>}
+        {busy && <span className="text-muted">Loading…</span>}
       </div>
-      {day && shown.length === 0 && <p className="mt-2 text-xs text-slate-500">No activity here for this day.</p>}
+      {day && shown.length === 0 && <p className="mt-2 text-xs text-muted">No activity here for this day.</p>}
       <ul className="mt-2">
         {shown.map((activity) => (
           <Row

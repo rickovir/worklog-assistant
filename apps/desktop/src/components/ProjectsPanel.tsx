@@ -41,10 +41,10 @@ function plural(n: number, one: string, many = `${one}s`): string {
 function RepositoryLine({ repo }: { repo: ProjectRepository }) {
   return (
     <>
-      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-700">{HOST_LABEL[repo.hostKind]}</span>
+      <span className="rounded bg-surface-2 px-1.5 py-0.5 text-xs text-muted">{HOST_LABEL[repo.hostKind]}</span>
       <span className="break-all font-mono text-xs">{repo.label}</span>
-      {repo.excluded && <span className="text-xs text-slate-500">(excluded)</span>}
-      <span className="text-xs text-slate-500">
+      {repo.excluded && <span className="text-xs text-muted">(excluded)</span>}
+      <span className="text-xs text-muted">
         {plural(repo.clones.length, "clone")} · {plural(repo.commits, "commit")}
       </span>
     </>
@@ -83,20 +83,20 @@ function AliasEditor({
       <h4 className="text-sm font-medium">Aliases</h4>
       <ul className="mt-1 flex flex-wrap gap-2">
         {project.aliases.map((alias) => (
-          <li key={alias.id} className="flex items-center gap-1 rounded border border-slate-200 px-2 py-0.5 text-xs">
-            <span className="text-slate-500">{ALIAS_LABEL[alias.kind]}:</span>
+          <li key={alias.id} className="flex items-center gap-1 rounded border border-subtle px-2 py-0.5 text-xs">
+            <span className="text-muted">{ALIAS_LABEL[alias.kind]}:</span>
             <span>{alias.value}</span>
             <button
               type="button"
               aria-label={`Remove alias ${alias.value}`}
-              className="ml-1 text-rose-600 hover:underline"
+              className="ml-1 text-danger-text hover:underline"
               onClick={() => apply(() => api.removeProjectAlias(alias.id))}
             >
               ×
             </button>
           </li>
         ))}
-        {project.aliases.length === 0 && <li className="text-xs text-slate-500">None.</li>}
+        {project.aliases.length === 0 && <li className="text-xs text-muted">None.</li>}
       </ul>
       <form
         className="mt-2 flex flex-wrap items-center gap-2"
@@ -106,7 +106,7 @@ function AliasEditor({
         }}
       >
         <select
-          className="rounded border border-slate-300 px-2 py-1"
+          className="rounded border border-strong px-2 py-1"
           value={kind}
           onChange={(e) => setKind(e.target.value as AliasKind)}
         >
@@ -117,16 +117,16 @@ function AliasEditor({
           ))}
         </select>
         <input
-          className="min-w-48 flex-1 rounded border border-slate-300 px-2 py-1"
+          className="min-w-48 flex-1 rounded border border-strong px-2 py-1"
           placeholder={kind === "folder" ? "acme" : kind === "name" ? "Acme API" : "billing"}
           value={value}
           onChange={(e) => setValue(e.target.value)}
         />
-        <button type="submit" className="rounded-md bg-slate-800 px-3 py-1 text-white hover:bg-slate-900">
+        <button type="submit" className="rounded-md bg-accent px-3 py-1 text-accent-fg hover:bg-accent-hover">
           Add alias
         </button>
       </form>
-      <p className="mt-1 text-xs text-slate-500">{ALIAS_HINT[kind]}</p>
+      <p className="mt-1 text-xs text-muted">{ALIAS_HINT[kind]}</p>
     </div>
   );
 }
@@ -151,7 +151,7 @@ function ProjectCard({
   const mine = repositories.filter((repo) => repo.projectId === project.id);
 
   return (
-    <li className="rounded-md border border-slate-200 p-3">
+    <li className="rounded-md border border-subtle p-3">
       {editing ? (
         <form
           className="space-y-2"
@@ -163,24 +163,24 @@ function ProjectCard({
           }}
         >
           <input
-            className="w-full rounded border border-slate-300 px-2 py-1 font-semibold"
+            className="w-full rounded border border-strong px-2 py-1 font-semibold"
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
           <textarea
-            className="w-full rounded border border-slate-300 px-2 py-1 text-sm"
+            className="w-full rounded border border-strong px-2 py-1 text-sm"
             rows={2}
             placeholder="Notes (optional)"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
           <div className="flex gap-2">
-            <button type="submit" className="rounded-md bg-slate-800 px-3 py-1 text-white hover:bg-slate-900">
+            <button type="submit" className="rounded-md bg-accent px-3 py-1 text-accent-fg hover:bg-accent-hover">
               Save
             </button>
             <button
               type="button"
-              className="rounded-md border border-slate-300 px-3 py-1 hover:bg-slate-100"
+              className="rounded-md border border-strong px-3 py-1 hover:bg-surface-2"
               onClick={() => {
                 setName(project.name);
                 setDescription(project.description ?? "");
@@ -194,30 +194,30 @@ function ProjectCard({
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold">{project.name}</span>
-          {archived && <span className="rounded bg-slate-200 px-1.5 py-0.5 text-xs text-slate-700">Archived</span>}
-          <span className="text-xs text-slate-500">{plural(project.evidenceCount, "commit")} resolved here</span>
+          {archived && <span className="rounded bg-strong px-1.5 py-0.5 text-xs text-muted">Archived</span>}
+          <span className="text-xs text-muted">{plural(project.evidenceCount, "commit")} resolved here</span>
           <span className="ml-auto flex shrink-0 gap-3">
-            <button type="button" className="text-slate-600 hover:underline" onClick={() => setEditing(true)}>
+            <button type="button" className="text-muted hover:underline" onClick={() => setEditing(true)}>
               Edit
             </button>
             <button
               type="button"
-              className="text-slate-600 hover:underline"
+              className="text-muted hover:underline"
               title={archived ? "Show it again for new assignments" : "Hide it from new assignments; its history is kept"}
               onClick={() => apply(() => api.setProjectArchived(project.id, !archived))}
             >
               {archived ? "Restore" : "Archive"}
             </button>
-            <button type="button" className="text-rose-600 hover:underline" onClick={() => setConfirmDelete(true)}>
+            <button type="button" className="text-danger-text hover:underline" onClick={() => setConfirmDelete(true)}>
               Delete
             </button>
           </span>
         </div>
       )}
-      {!editing && project.description && <p className="mt-1 text-sm text-slate-600">{project.description}</p>}
+      {!editing && project.description && <p className="mt-1 text-sm text-muted">{project.description}</p>}
 
       {confirmDelete && (
-        <div role="alertdialog" className="mt-2 rounded border border-rose-200 bg-rose-50 p-2 text-sm">
+        <div role="alertdialog" className="mt-2 rounded border border-danger/30 bg-danger-soft p-2 text-sm">
           <p>
             Delete “{project.name}”? This removes its {plural(mine.length, "repository assignment")},{" "}
             {plural(project.aliases.length, "alias", "aliases")} and any commits you assigned to it by hand. No
@@ -233,7 +233,7 @@ function ProjectCard({
             </button>
             <button
               type="button"
-              className="rounded-md border border-slate-300 px-3 py-1 hover:bg-slate-100"
+              className="rounded-md border border-strong px-3 py-1 hover:bg-surface-2"
               onClick={() => setConfirmDelete(false)}
             >
               Cancel
@@ -249,14 +249,14 @@ function ProjectCard({
             <RepositoryLine repo={repo} />
             <button
               type="button"
-              className="ml-auto shrink-0 text-rose-600 hover:underline"
+              className="ml-auto shrink-0 text-danger-text hover:underline"
               onClick={() => apply(() => api.unassignProjectRepository(project.id, repo.key))}
             >
               Remove
             </button>
           </li>
         ))}
-        {mine.length === 0 && <li className="text-xs text-slate-500">No repositories assigned.</li>}
+        {mine.length === 0 && <li className="text-xs text-muted">No repositories assigned.</li>}
       </ul>
       {!archived && unassigned.length > 0 && (
         <form
@@ -268,7 +268,7 @@ function ProjectCard({
           }}
         >
           <select
-            className="min-w-64 flex-1 rounded border border-slate-300 px-2 py-1 font-mono text-xs"
+            className="min-w-64 flex-1 rounded border border-strong px-2 py-1 font-mono text-xs"
             value={toAdd}
             onChange={(e) => setToAdd(e.target.value)}
           >
@@ -282,7 +282,7 @@ function ProjectCard({
           <button
             type="submit"
             disabled={!toAdd}
-            className="rounded-md bg-slate-800 px-3 py-1 text-white hover:bg-slate-900 disabled:opacity-50"
+            className="rounded-md bg-accent px-3 py-1 text-accent-fg hover:bg-accent-hover disabled:opacity-50"
           >
             Assign
           </button>
@@ -313,12 +313,12 @@ function UnassignedRepository({
         <RepositoryLine repo={repo} />
       </div>
       {repo.clones.length > 0 && (
-        <div className="mt-0.5 break-all font-mono text-xs text-slate-500">
+        <div className="mt-0.5 break-all font-mono text-xs text-muted">
           {repo.clones.map((clone) => clone.path).join(" · ")}
         </div>
       )}
       {repo.sharesHistoryWith.length > 0 && (
-        <p className="mt-1 text-xs text-amber-700">
+        <p className="mt-1 text-xs text-warn">
           Shares history with {repo.sharesHistoryWith.join(", ")}. It may be a fork or a copy; it is a separate
           repository and is never assigned with it. Assign it to the same project only if it is the same work.
         </p>
@@ -327,7 +327,7 @@ function UnassignedRepository({
         {suggestion.type === "one" && (
           <button
             type="button"
-            className="rounded-md border border-sky-300 bg-sky-50 px-2 py-0.5 text-xs text-sky-800 hover:bg-sky-100"
+            className="rounded-md border border-info/30 bg-info-soft px-2 py-0.5 text-xs text-info hover:bg-info/20"
             title={`Matches “${suggestion.alias}”`}
             onClick={() => apply(() => api.assignProjectRepository(suggestion.projectId, repo.key))}
           >
@@ -335,12 +335,12 @@ function UnassignedRepository({
           </button>
         )}
         {suggestion.type === "ambiguous" && (
-          <span className="text-xs text-amber-700">
+          <span className="text-xs text-warn">
             Matches several projects ({suggestion.projectIds.map(nameOf).join(", ")}); choose one.
           </span>
         )}
         <select
-          className="rounded border border-slate-300 px-2 py-0.5 text-xs"
+          className="rounded border border-strong px-2 py-0.5 text-xs"
           value={target}
           onChange={(e) => setTarget(e.target.value)}
         >
@@ -354,7 +354,7 @@ function UnassignedRepository({
         <button
           type="button"
           disabled={!target}
-          className="rounded-md bg-slate-800 px-2 py-0.5 text-xs text-white hover:bg-slate-900 disabled:opacity-50"
+          className="rounded-md bg-accent px-2 py-0.5 text-xs text-accent-fg hover:bg-accent-hover disabled:opacity-50"
           onClick={() => apply(() => api.assignProjectRepository(Number(target), repo.key))}
         >
           Assign
@@ -399,11 +399,11 @@ export function ProjectsPanel({ onError }: { onError: (message: string) => void 
 
   return (
     <details
-      className="mt-6 rounded-md border border-slate-200 bg-white p-4"
+      className="mt-6 rounded-md border border-subtle bg-surface p-4"
       onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && refresh()}
     >
       <summary className="cursor-pointer font-semibold">Projects</summary>
-      <p className="mt-1 text-xs text-slate-500">
+      <p className="mt-1 text-xs text-muted">
         A project groups the repositories you assign to it. Nothing is assigned for you: suggestions need your
         click, and anything that matches several projects stays unassigned. Changing assignments regroups past
         commits too; collected evidence itself is never changed.
@@ -414,7 +414,7 @@ export function ProjectsPanel({ onError }: { onError: (message: string) => void 
       </p>
 
       {overview.conflicts.length > 0 && (
-        <div className="mt-2 rounded border border-amber-200 bg-amber-50 p-2 text-sm">
+        <div className="mt-2 rounded border border-warn/30 bg-warn-soft p-2 text-sm">
           <p className="font-medium">Ambiguous mappings</p>
           <ul className="mt-1 list-disc space-y-1 pl-5">
             {overview.conflicts.map((conflict, i) => (
@@ -438,18 +438,18 @@ export function ProjectsPanel({ onError }: { onError: (message: string) => void 
         }}
       >
         <input
-          className="w-56 rounded border border-slate-300 px-2 py-1"
+          className="w-56 rounded border border-strong px-2 py-1"
           placeholder="Project name"
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
         <input
-          className="min-w-48 flex-1 rounded border border-slate-300 px-2 py-1"
+          className="min-w-48 flex-1 rounded border border-strong px-2 py-1"
           placeholder="Notes (optional)"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
         />
-        <button type="submit" className="rounded-md bg-slate-800 px-3 py-1 text-white hover:bg-slate-900">
+        <button type="submit" className="rounded-md bg-accent px-3 py-1 text-accent-fg hover:bg-accent-hover">
           Create project
         </button>
       </form>
@@ -464,11 +464,11 @@ export function ProjectsPanel({ onError }: { onError: (message: string) => void 
             apply={apply}
           />
         ))}
-        {active.length === 0 && <li className="text-slate-500">No projects yet.</li>}
+        {active.length === 0 && <li className="text-muted">No projects yet.</li>}
       </ul>
 
       <h3 className="mt-4 font-semibold">Unassigned repositories</h3>
-      <ul className="mt-1 divide-y divide-slate-100">
+      <ul className="mt-1 divide-y divide-subtle">
         {unassigned.map((repo) => (
           <UnassignedRepository
             key={repo.label}
@@ -479,7 +479,7 @@ export function ProjectsPanel({ onError }: { onError: (message: string) => void 
           />
         ))}
         {unassigned.length === 0 && (
-          <li className="py-2 text-slate-500">
+          <li className="py-2 text-muted">
             {overview.repositories.length === 0
               ? "No repositories yet. Sync your local Git repositories first."
               : "Every repository is assigned."}

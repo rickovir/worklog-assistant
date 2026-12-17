@@ -15,22 +15,22 @@ export function Header({
     <header className="flex items-start justify-between gap-4">
       <div className="min-w-0">
         <h1 className="text-xl font-semibold">Worklog Assistant</h1>
-        <p className="mt-0.5 flex items-center gap-2 text-slate-600">
+        <p className="mt-0.5 flex items-center gap-2 text-muted">
           <span
             className={`inline-block h-2 w-2 shrink-0 rounded-full ${
-              session ? "animate-pulse bg-emerald-500" : "bg-slate-300"
+              session ? "animate-pulse bg-active" : "bg-faint"
             }`}
             aria-hidden
           />
           {session ? `Tracking since ${formatTime(session.startedAt)}` : "Not tracking"}
         </p>
         {session && (
-          <p className="mt-0.5 truncate text-slate-500">
+          <p className="mt-0.5 truncate text-muted">
             {!current ? (
               "Waiting for the first observation…"
             ) : current.kind === "activity" ? (
               <>
-                Now: <span className="font-medium text-slate-700">{appLabel(current.details)}</span>{" "}
+                Now: <span className="font-medium text-muted">{appLabel(current.details)}</span>{" "}
                 {titleLabel(current.details)}
               </>
             ) : (

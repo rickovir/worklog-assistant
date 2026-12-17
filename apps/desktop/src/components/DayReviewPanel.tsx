@@ -20,11 +20,11 @@ import { DayReviewEntries } from "./DayReviewEntries";
 import { formatDuration, formatTime } from "../lib/format";
 
 const CONFIDENCE: Record<Confidence, { label: string; className: string }> = {
-  setByYou: { label: "Set by you", className: "bg-indigo-50 text-indigo-800" },
-  high: { label: "High", className: "bg-emerald-50 text-emerald-800" },
-  medium: { label: "Medium", className: "bg-sky-50 text-sky-800" },
-  low: { label: "Low", className: "bg-amber-50 text-amber-800" },
-  unresolved: { label: "Undecided", className: "bg-slate-100 text-slate-600" },
+  setByYou: { label: "Set by you", className: "bg-accent-soft text-accent-text" },
+  high: { label: "High", className: "bg-success-soft text-success" },
+  medium: { label: "Medium", className: "bg-info-soft text-info" },
+  low: { label: "Low", className: "bg-warn-soft text-warn" },
+  unresolved: { label: "Undecided", className: "bg-surface-2 text-muted" },
 };
 
 const UNRESOLVED_REASON: Record<string, string> = {
@@ -122,8 +122,8 @@ interface Bar {
 function Lane({ label, bars, from, span }: { label: string; bars: Bar[]; from: number; span: number }) {
   return (
     <div className="flex items-center gap-2">
-      <span className="w-28 shrink-0 text-right text-xs text-slate-500">{label}</span>
-      <div className="relative h-4 flex-1 rounded bg-slate-50">
+      <span className="w-28 shrink-0 text-right text-xs text-muted">{label}</span>
+      <div className="relative h-4 flex-1 rounded bg-surface-2">
         {bars.map((b) => {
           const left = ((new Date(b.start).getTime() - from) / span) * 100;
           const width = Math.max(0.3, ((new Date(b.end).getTime() - new Date(b.start).getTime()) / span) * 100);
@@ -181,7 +181,7 @@ function ReviewTimeline({ review }: { review: DayReview }) {
               key: `${a.id}-u`,
               start: a.unobserved.start,
               end: a.unobserved.end,
-              className: "border border-dashed border-emerald-600 bg-white",
+              className: "border border-dashed border-emerald-600 bg-surface",
               title: `Added time (not observed) ${range(a.unobserved.start, a.unobserved.end)}`,
             },
           ]
@@ -192,7 +192,7 @@ function ReviewTimeline({ review }: { review: DayReview }) {
       key: `idle-${n}`,
       start: i.start,
       end: i.end,
-      className: "bg-slate-200",
+      className: "bg-strong",
       title: `${i.reason === "locked" ? "Locked" : "Idle"} ${range(i.start, i.end)}`,
     })),
     ...review.excluded.map((x, n) => ({
@@ -209,19 +209,19 @@ function ReviewTimeline({ review }: { review: DayReview }) {
       <Lane label="Your entries" bars={yours} from={from} span={total} />
       <Lane label="Idle and excluded" bars={other} from={from} span={total} />
       <div className="flex items-center gap-2">
-        <span className="w-28 shrink-0 text-right text-xs text-slate-500">Your events</span>
+        <span className="w-28 shrink-0 text-right text-xs text-muted">Your events</span>
         <div className="relative h-3 flex-1">
           {review.markers.map((m) => (
             <div
               key={m.uid}
-              className="absolute top-0 h-3 w-0.5 bg-violet-500"
+              className="absolute top-0 h-3 w-0.5 bg-evidence"
               style={{ left: `${((new Date(m.occurredAt).getTime() - from) / total) * 100}%` }}
               title={`${EVIDENCE_KIND[m.kind] ?? m.kind} at ${formatTime(m.occurredAt)}`}
             />
           ))}
         </div>
       </div>
-      <div className="flex justify-between pl-30 text-xs text-slate-400">
+      <div className="flex justify-between pl-30 text-xs text-faint">
         <span>{formatTime(span.start)}</span>
         <span>{formatTime(span.end)}</span>
       </div>
@@ -254,23 +254,23 @@ function SuggestionRow({
   const acceptable = !s.openSession && (hasProject || s.category.status === "suggested");
   return (
     <li
-      className={`border-t border-slate-100 py-2 ${s.rejected ? "opacity-60" : ""}`}
+      className={`border-t border-subtle py-2 ${s.rejected ? "opacity-60" : ""}`}
       data-suggestion={s.suggestionId}
     >
       <div className="flex flex-wrap items-baseline gap-2">
-        <span className="whitespace-nowrap font-mono text-xs text-slate-500">
+        <span className="whitespace-nowrap font-mono text-xs text-muted">
           {formatTime(s.start)}–{formatTime(s.end)}
         </span>
         <span className="font-medium">{formatDuration(s.durationMs)}</span>
         <span>{projectLabel(s.project, name)}</span>
-        <span className="text-slate-500">·</span>
+        <span className="text-muted">·</span>
         <span>{categoryLabel(s.category)}</span>
         <Badge confidence={s.confidence.overall} />
-        {s.fragmented && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-800">Fragmented</span>}
-        {s.openSession && <span className="rounded bg-sky-50 px-1.5 py-0.5 text-xs text-sky-800">Running</span>}
-        {s.rejected && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">Rejected</span>}
+        {s.fragmented && <span className="rounded bg-warn-soft px-1.5 py-0.5 text-xs text-warn">Fragmented</span>}
+        {s.openSession && <span className="rounded bg-info-soft px-1.5 py-0.5 text-xs text-info">Running</span>}
+        {s.rejected && <span className="rounded bg-surface-2 px-1.5 py-0.5 text-xs text-muted">Rejected</span>}
       </div>
-      <div className="mt-1 text-xs text-slate-500">
+      <div className="mt-1 text-xs text-muted">
         Project: {CONFIDENCE[s.confidence.project].label.toLowerCase()} · category:{" "}
         {CONFIDENCE[s.confidence.category].label.toLowerCase()}
         {(s.interleaved.activeMs > 0 || s.interleaved.idleMs > 0 || s.interleaved.unobservedMs > 0) && (
@@ -283,7 +283,7 @@ function SuggestionRow({
           </>
         )}
       </div>
-      <ul className="mt-1 list-disc pl-5 text-xs text-slate-600">
+      <ul className="mt-1 list-disc pl-5 text-xs text-muted">
         {s.explanation.map((e, i) => (
           <li key={i} data-code={e.code}>
             {explain(e)}
@@ -295,7 +295,7 @@ function SuggestionRow({
           rejectedEntry !== null && (
             <button
               type="button"
-              className="rounded border border-slate-300 px-2 py-0.5"
+              className="rounded border border-strong px-2 py-0.5"
               disabled={busy}
               onClick={() => onUndo(rejectedEntry)}
             >
@@ -305,10 +305,10 @@ function SuggestionRow({
         ) : (
           <>
             {candidates.length > 0 && (
-              <label className="flex items-center gap-1 text-slate-600">
+              <label className="flex items-center gap-1 text-muted">
                 Project:
                 <select
-                  className="rounded border border-slate-300 px-1 py-0.5"
+                  className="rounded border border-strong px-1 py-0.5"
                   value={choice ?? ""}
                   onChange={(e) => setChoice(e.target.value === "" ? null : Number(e.target.value))}
                 >
@@ -323,7 +323,7 @@ function SuggestionRow({
             )}
             <button
               type="button"
-              className="rounded border border-emerald-600 bg-emerald-50 px-2 py-0.5 text-emerald-800 disabled:opacity-50"
+              className="rounded border border-emerald-600 bg-success-soft px-2 py-0.5 text-success disabled:opacity-50"
               disabled={busy || !acceptable}
               title={
                 s.openSession
@@ -338,7 +338,7 @@ function SuggestionRow({
             </button>
             <button
               type="button"
-              className="rounded border border-slate-300 px-2 py-0.5 disabled:opacity-50"
+              className="rounded border border-strong px-2 py-0.5 disabled:opacity-50"
               disabled={busy}
               onClick={onReject}
             >
@@ -424,11 +424,11 @@ export function DayReviewPanel({
 
   return (
     <details
-      className="mt-6 rounded-md border border-slate-200 bg-white p-4"
+      className="mt-6 rounded-md border border-subtle bg-surface p-4"
       onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
     >
       <summary className="cursor-pointer font-semibold">Day review</summary>
-      <p className="mt-1 text-xs text-slate-500">
+      <p className="mt-1 text-xs text-muted">
         Suggested worklog entries for {date}, built from your windows, your projects and category rules, and your own
         development events. Accepting stores a draft entry; rejecting keeps the time unallocated. Edit, split, merge
         and approve your entries below; every change is kept in the entry’s history. Idle time is shown, never counted
@@ -437,19 +437,19 @@ export function DayReviewPanel({
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
         <button
           type="button"
-          className="rounded border border-slate-200 px-2 py-0.5"
+          className="rounded border border-subtle px-2 py-0.5"
           disabled={busy}
           onClick={() => void refresh()}
         >
           Refresh
         </button>
-        <label className="flex items-center gap-1 text-slate-600">
+        <label className="flex items-center gap-1 text-muted">
           <input type="checkbox" checked={showRejected} onChange={(e) => setShowRejected(e.target.checked)} />
           Show rejected ({rejected.length})
         </label>
-        {busy && <span className="text-slate-500">Loading…</span>}
+        {busy && <span className="text-muted">Loading…</span>}
         {review && !review.evidenceAvailable && (
-          <span className="text-amber-800">Development events could not be read; shown without them.</span>
+          <span className="text-warn">Development events could not be read; shown without them.</span>
         )}
       </div>
 
@@ -464,19 +464,19 @@ export function DayReviewPanel({
               ["Excluded applications", t.excludedMs],
               ["Added, not observed", t.unobservedManualMs],
             ].map(([label, ms]) => (
-              <div key={label as string} className="rounded border border-slate-100 p-2">
-                <dt className="text-slate-500">{label}</dt>
+              <div key={label as string} className="rounded border border-subtle p-2">
+                <dt className="text-muted">{label}</dt>
                 <dd className="text-sm font-medium">{formatDuration(ms as number)}</dd>
               </div>
             ))}
           </dl>
           {t.liveTailMs > 0 && (
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-muted">
               Plus {formatDuration(t.liveTailMs)} still being tracked (not yet saved).
             </p>
           )}
           {review.anomalyCount > 0 && (
-            <p className="mt-1 text-xs text-amber-800">
+            <p className="mt-1 text-xs text-warn">
               {plural(review.anomalyCount, "overlapping record")} found in the log; each instant is counted once.
             </p>
           )}
@@ -484,7 +484,7 @@ export function DayReviewPanel({
 
           <h3 className="mt-4 text-sm font-semibold">Suggestions ({pending.length})</h3>
           {shown.length === 0 && (
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-muted">
               {observedActivity === 0 ? "No activity recorded for this day." : "Nothing left to review."}
             </p>
           )}

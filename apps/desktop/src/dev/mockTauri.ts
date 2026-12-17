@@ -1,0 +1,508 @@
+// Dev-only stand-in for the Tauri backend (docs/proposals/phase-ui-revamp.md, decision F).
+// Loaded by main.tsx only when `import.meta.env.DEV` is set and the page is not running
+// inside Tauri, so the UI can be checked in a plain browser with `npm run dev`. It never
+// touches the real database; every answer is made-up fixture data. Not part of the
+// production bundle.
+import type {
+  Allocation,
+  AllocationEvent,
+  AllocationView,
+  CategoryRulesView,
+  DailyDashboard,
+  DayReview,
+  ExportResult,
+  GitHubOverview,
+  GitLabOverview,
+  GitOverview,
+  PrivacyPolicy,
+  ProjectOverview,
+  Suggestion,
+  TrackerStatus,
+  TrackingSession,
+  WindowContextDay,
+} from "../api";
+
+type Args = Record<string, unknown> | undefined;
+
+const MIN = 60_000;
+
+/** Local `hh:mm` on local `date` as an ISO instant. */
+function at(date: string, hhmm: string): string {
+  return new Date(`${date}T${hhmm}:00`).toISOString();
+}
+
+function todayKey(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+// ----- tracker and privacy ------------------------------------------------------------
+
+let running: TrackingSession | null = null;
+
+function status(): TrackerStatus {
+  if (!running) return { session: null, current: null };
+  return {
+    session: running,
+    current: {
+      kind: "activity",
+      startedAt: new Date(Date.now() - 4 * MIN).toISOString(),
+      details: {
+        pid: 4120,
+        processName: "Code.exe",
+        executablePath: "C:\\Program Files\\Microsoft VS Code\\Code.exe",
+        windowTitle: "DayReviewPanel.tsx - worklog-assistant - Visual Studio Code",
+        titleState: "full",
+      },
+    },
+  } as TrackerStatus;
+}
+
+let privacy: PrivacyPolicy = {
+  titleMode: "full",
+  rules: [
+    { id: 1, matchKind: "process_name", pattern: "KeePassXC.exe", action: "exclude", enabled: true },
+    { id: 2, matchKind: "title_contains", pattern: "Private", action: "redact_title", enabled: true },
+  ],
+};
+
+// ----- dashboard ----------------------------------------------------------------------
+
+function session(id: number, date: string, from: string, to: string, status: TrackingSession["status"]): TrackingSession {
+  return { id, startedAt: at(date, from), endedAt: at(date, to), lastHeartbeatAt: at(date, to), status };
+}
+
+function dashboard(date: string): DailyDashboard {
+  const start = new Date(`${date}T00:00:00`);
+  const end = new Date(start.getTime() + 24 * 60 * MIN);
+  const day = { date, start: start.toISOString(), end: end.toISOString() };
+  if (date < "2026-12-01") {
+    return {
+      day,
+      generatedAt: new Date().toISOString(),
+      summary: {
+        trackedMs: 0, activeMs: 0, idleMs: 0, inactivityMs: 0, lockedMs: 0, unrecordedMs: 0,
+        sessionCount: 0, interruptedCount: 0,
+      },
+      apps: [],
+      sessions: [],
+    };
+  }
+  const app = (processName: string, windowTitle: string) => ({
+    pid: 1,
+    processName,
+    executablePath: `C:\\Program Files\\${processName}`,
+    windowTitle,
+    titleState: "full" as const,
+  });
+  const s1 = session(11, date, "09:02", "12:05", "stopped");
+  const s2 = session(12, date, "13:10", "17:40", "interrupted");
+  return {
+    day,
+    generatedAt: new Date().toISOString(),
+    summary: {
+      trackedMs: 453 * MIN,
+      activeMs: 401 * MIN,
+      idleMs: 52 * MIN,
+      inactivityMs: 40 * MIN,
+      lockedMs: 12 * MIN,
+      unrecordedMs: 5 * MIN,
+      sessionCount: 2,
+      interruptedCount: 1,
+    },
+    apps: [
+      { key: "code", kind: "application", name: "Code.exe", executablePath: null, activeMs: 182 * MIN, share: 0.454, activityCount: 64 },
+      { key: "chrome", kind: "application", name: "chrome.exe", executablePath: null, activeMs: 96 * MIN, share: 0.239, activityCount: 88 },
+      { key: "teams", kind: "application", name: "ms-teams.exe", executablePath: null, activeMs: 58 * MIN, share: 0.145, activityCount: 12 },
+      { key: "wt", kind: "application", name: "WindowsTerminal.exe", executablePath: null, activeMs: 41 * MIN, share: 0.102, activityCount: 40 },
+      { key: "excluded", kind: "excluded", name: null, executablePath: null, activeMs: 14 * MIN, share: 0.035, activityCount: 3 },
+      { key: "explorer", kind: "application", name: "explorer.exe", executablePath: null, activeMs: 10 * MIN, share: 0.025, activityCount: 9 },
+    ],
+    sessions: [
+      {
+        session: s1,
+        startedAt: s1.startedAt,
+        endedAt: s1.endedAt!,
+        startsBeforeDay: false,
+        endsAfterDay: false,
+        live: false,
+        activeMs: 160 * MIN,
+        idleMs: 23 * MIN,
+        entries: [
+          { kind: "activity", startedAt: at(date, "09:02"), endedAt: at(date, "10:25"), durationMs: 83 * MIN, app: app("Code.exe", "api.ts - worklog-assistant - Visual Studio Code") },
+          { kind: "idle", startedAt: at(date, "10:25"), endedAt: at(date, "10:48"), durationMs: 23 * MIN, reason: "inactivity" },
+          { kind: "activity", startedAt: at(date, "10:48"), endedAt: at(date, "12:05"), durationMs: 77 * MIN, app: app("chrome.exe", "Merge request !42 · GitLab") },
+        ],
+      },
+      {
+        session: s2,
+        startedAt: s2.startedAt,
+        endedAt: s2.endedAt!,
+        startsBeforeDay: false,
+        endsAfterDay: false,
+        live: false,
+        activeMs: 241 * MIN,
+        idleMs: 29 * MIN,
+        entries: [
+          { kind: "activity", startedAt: at(date, "13:10"), endedAt: at(date, "14:08"), durationMs: 58 * MIN, app: app("ms-teams.exe", "Sprint planning | Microsoft Teams") },
+          { kind: "idle", startedAt: at(date, "14:08"), endedAt: at(date, "14:20"), durationMs: 12 * MIN, reason: "locked" },
+          { kind: "activity", startedAt: at(date, "14:20"), endedAt: at(date, "17:23"), durationMs: 183 * MIN, app: app("Code.exe", "DayReviewPanel.tsx - worklog-assistant - Visual Studio Code") },
+          { kind: "gap", startedAt: at(date, "17:23"), endedAt: at(date, "17:28"), durationMs: 5 * MIN },
+          { kind: "idle", startedAt: at(date, "17:28"), endedAt: at(date, "17:40"), durationMs: 12 * MIN, reason: "inactivity" },
+        ],
+      },
+    ],
+  };
+}
+
+// ----- projects, context and categories ---------------------------------------------
+
+const projects: ProjectOverview = {
+  projects: [
+    {
+      id: 1, name: "Worklog Assistant", description: "Privacy-first worklog desktop app",
+      createdAt: "2026-11-01T08:00:00Z", archivedAt: null, evidenceCount: 214,
+      aliases: [{ id: 1, kind: "folder", value: "worklog-assistant" }, { id: 2, kind: "title_keyword", value: "Worklog" }],
+    },
+    {
+      id: 2, name: "Customer Portal", description: null,
+      createdAt: "2026-11-03T08:00:00Z", archivedAt: null, evidenceCount: 57,
+      aliases: [{ id: 3, kind: "name", value: "portal" }],
+    },
+    {
+      id: 3, name: "Legacy Billing", description: "Maintenance only",
+      createdAt: "2026-10-01T08:00:00Z", archivedAt: "2026-11-20T08:00:00Z", evidenceCount: 12, aliases: [],
+    },
+  ],
+  repositories: [
+    {
+      key: { type: "remote", host: "gitlab.example.com", port: null, path: "tools/worklog-assistant" },
+      label: "gitlab.example.com/tools/worklog-assistant", hostKind: "gitlab", projectId: 1, excluded: false,
+      clones: [{ path: "C:\\Users\\dev\\projects\\worklog-assistant", excluded: false }], commits: 182,
+      sharesHistoryWith: [], suggestion: { type: "none" },
+    },
+    {
+      key: { type: "remote", host: "github.com", port: null, path: "acme/customer-portal" },
+      label: "github.com/acme/customer-portal", hostKind: "github", projectId: null, excluded: false,
+      clones: [{ path: "C:\\Users\\dev\\projects\\customer-portal", excluded: false }], commits: 41,
+      sharesHistoryWith: [], suggestion: { type: "one", projectId: 2, alias: "portal" },
+    },
+  ],
+  conflicts: [],
+  ambiguousCount: 0,
+  unresolvedCount: 1,
+};
+
+function windowContext(date: string): WindowContextDay {
+  return {
+    date,
+    resolvedSeconds: 265 * 60,
+    ambiguousSeconds: 0,
+    unresolvedSeconds: 136 * 60,
+    activities: [
+      {
+        activityId: 101, startedAt: at(date, "09:02"), endedAt: at(date, "10:25"), seconds: 83 * 60,
+        processName: "Code.exe", windowTitle: "api.ts - worklog-assistant - Visual Studio Code", titleState: "full",
+        status: "resolved", projectId: 1, projectIds: [1], repository: "gitlab.example.com/tools/worklog-assistant",
+        basis: "folderAlias", explanation: "Folder alias “worklog-assistant” in the title", hits: [],
+      },
+      {
+        activityId: 103, startedAt: at(date, "13:10"), endedAt: at(date, "14:08"), seconds: 58 * 60,
+        processName: "ms-teams.exe", windowTitle: "Sprint planning | Microsoft Teams", titleState: "full",
+        status: "unresolved", projectId: null, projectIds: [], repository: null, basis: null,
+        explanation: "Nothing in the title names a project", hits: [],
+      },
+    ],
+  };
+}
+
+function categoryRules(date: string): CategoryRulesView {
+  return {
+    rules: [
+      { id: 1, pattern: { kind: "process_name", value: "Code.exe", key: "code.exe" }, category: "development", enabled: true, origin: "starter" },
+      { id: 2, pattern: { kind: "process_name", value: "ms-teams.exe", key: "ms-teams.exe" }, category: "meeting_discussion", enabled: true, origin: "starter" },
+      { id: 3, pattern: { kind: "title_keyword", value: "Merge request", key: "merge request" }, category: "review_testing", enabled: true, origin: "user" },
+    ],
+    missingStarterRules: 2,
+    day: {
+      date,
+      categories: [
+        { category: "development", ms: 223 * MIN },
+        { category: "meeting_discussion", ms: 58 * MIN },
+        { category: "research_documentation", ms: 0 },
+        { category: "review_testing", ms: 77 * MIN },
+        { category: "planning_coordination", ms: 0 },
+        { category: "other_work", ms: 0 },
+      ],
+      conflictSeconds: 0,
+      unclassifiedSeconds: 43 * 60,
+      excludedSeconds: 14 * 60,
+      activitySeconds: 401 * 60,
+      idleSeconds: 52 * 60,
+      ruleSeconds: [{ ruleId: 1, ms: 223 * MIN }, { ruleId: 2, ms: 58 * MIN }, { ruleId: 3, ms: 77 * MIN }],
+      conflicts: [],
+      unclassifiedApps: [{ processName: "chrome.exe", seconds: 19 * 60 }, { processName: "explorer.exe", seconds: 10 * 60 }],
+    },
+  };
+}
+
+// ----- day review ---------------------------------------------------------------------
+
+function suggestion(date: string, id: string, from: string, to: string, extra: Partial<Suggestion>): Suggestion {
+  const start = at(date, from);
+  const end = at(date, to);
+  const durationMs = new Date(end).getTime() - new Date(start).getTime();
+  return {
+    suggestionId: id,
+    project: { status: "resolved", project: 1 },
+    category: { status: "suggested", category: "development" },
+    start,
+    end,
+    durationMs,
+    members: [{ activityId: 1, sessionId: 11, start, end, durationMs }],
+    interleaved: { activeMs: 0, idleMs: 0, unobservedMs: 0 },
+    switchesPerHour: 4,
+    fragmented: false,
+    evidence: [],
+    confidence: { project: "high", category: "high", overall: "high" },
+    explanation: [
+      { code: "folderAlias", alias: "worklog-assistant", atoms: 6 },
+      { code: "categoryRule", matchKind: "process_name", ruleId: 1, atoms: 6 },
+      { code: "evidenceLinked", kind: "commit", count: 3 },
+    ],
+    openSession: false,
+    rejected: false,
+    ...extra,
+  };
+}
+
+function allocation(date: string, id: number, from: string, to: string, extra: Partial<Allocation>): AllocationView {
+  const start = at(date, from);
+  const end = at(date, to);
+  const ms = new Date(end).getTime() - new Date(start).getTime();
+  const slice = { source: { kind: "activity" as const, id: 200 + id }, start, end };
+  return {
+    allocation: {
+      id,
+      localDate: date,
+      timeZone: "Asia/Jakarta",
+      utcOffsetMinutes: 420,
+      project: 1,
+      category: "development",
+      note: null,
+      status: "draft",
+      origin: "suggestion",
+      suggestionId: null,
+      slices: [slice],
+      unobserved: null,
+      evidence: [],
+      basis: { engineVersion: 1, evidenceAvailable: true, slices: [] },
+      engineVersion: 1,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      approvedAt: null,
+      ...extra,
+    },
+    observedMs: extra.unobserved ? 0 : ms,
+    unobservedMs: extra.unobserved ? ms : 0,
+    changes: [],
+    orphaned: false,
+  };
+}
+
+function dayReview(date: string): DayReview {
+  const empty = date < "2026-12-01";
+  const suggestions = empty
+    ? []
+    : [
+        suggestion(date, "s-1", "14:20", "17:23", {}),
+        suggestion(date, "s-2", "13:10", "14:08", {
+          project: { status: "unresolved" },
+          category: { status: "suggested", category: "meeting_discussion" },
+          confidence: { project: "unresolved", category: "high", overall: "low" },
+          explanation: [
+            { code: "unresolvedProject", reason: "noMatch", atoms: 2 },
+            { code: "categoryRule", matchKind: "process_name", ruleId: 2, atoms: 2 },
+            { code: "noDevEvents" },
+          ],
+        }),
+        suggestion(date, "s-3", "10:48", "12:05", {
+          project: { status: "ambiguous", projects: [1, 2] },
+          category: { status: "suggested", category: "review_testing" },
+          confidence: { project: "unresolved", category: "medium", overall: "medium" },
+          fragmented: true,
+          switchesPerHour: 31,
+          interleaved: { activeMs: 6 * MIN, idleMs: 2 * MIN, unobservedMs: 0 },
+          explanation: [
+            { code: "ambiguousProject", reason: "severalProjects", atoms: 9 },
+            { code: "categoryRule", matchKind: "title_keyword", ruleId: 3, atoms: 9 },
+            { code: "fragmented", switchesPerHour: 31 },
+          ],
+        }),
+      ];
+  const allocations = empty
+    ? []
+    : [
+        allocation(date, 7, "09:02", "10:25", { status: "approved", approvedAt: new Date().toISOString(), note: "Export schema 1.1 docs" }),
+        allocation(date, 8, "08:30", "09:00", {
+          origin: "unobserved_manual",
+          category: "planning_coordination",
+          slices: [],
+          unobserved: { start: at(date, "08:30"), end: at(date, "09:00") },
+          note: "Stand-up on the phone",
+        }),
+      ];
+  return {
+    date,
+    engineVersion: 1,
+    ledger: {},
+    observedSpan: empty ? null : { start: at(date, "09:02"), end: at(date, "17:40"), unobservedMs: 5 * MIN },
+    anomalyCount: 0,
+    totals: {
+      suggestedMs: empty ? 0 : 318 * MIN,
+      excludedMs: empty ? 0 : 14 * MIN,
+      idleMs: empty ? 0 : 52 * MIN,
+      liveTailMs: 0,
+      allocatedActivityMs: empty ? 0 : 83 * MIN,
+      allocatedIdleMs: 0,
+      unobservedManualMs: empty ? 0 : 30 * MIN,
+    },
+    suggestions,
+    idle: empty
+      ? []
+      : [
+          { idlePeriodId: 1, sessionId: 11, start: at(date, "10:25"), end: at(date, "10:48"), durationMs: 23 * MIN, reason: "inactivity" },
+          { idlePeriodId: 2, sessionId: 12, start: at(date, "14:08"), end: at(date, "14:20"), durationMs: 12 * MIN, reason: "locked" },
+        ],
+    excluded: [],
+    markers: empty
+      ? []
+      : [
+          { uid: "c1", kind: "commit", occurredAt: at(date, "09:48"), project: 1, upstreamPresent: true, suggestionIds: [] },
+          { uid: "c2", kind: "commit", occurredAt: at(date, "16:02"), project: 1, upstreamPresent: true, suggestionIds: ["s-1"] },
+          { uid: "r1", kind: "review", occurredAt: at(date, "11:30"), project: 2, upstreamPresent: true, suggestionIds: ["s-3"] },
+        ],
+    evidenceAvailable: true,
+    allocations,
+  };
+}
+
+function history(allocationId: number): AllocationEvent[] {
+  return [
+    { id: 1, allocationId, relatedIds: [], at: new Date(Date.now() - 3600_000).toISOString(), action: "create", before: null, after: null },
+  ];
+}
+
+// ----- sources ------------------------------------------------------------------------
+
+const git: GitOverview = {
+  git: { path: "C:\\Program Files\\Git\\cmd\\git.exe", version: "2.47.1", error: null },
+  scanRoots: ["C:\\Users\\dev\\projects"],
+  manualRepositories: [],
+  identities: [{ email: "dev@example.com", enabled: true, sources: ["git config"], userAdded: false }],
+  repositories: [
+    {
+      path: "C:\\Users\\dev\\projects\\worklog-assistant", cloneId: "abc", state: "ok", errorCode: null, errorDetail: null,
+      head: "master", worktreeCount: 1, commitsAdded: 3, lastSyncAt: new Date().toISOString(), lastOkAt: new Date().toISOString(), manual: false,
+    },
+  ],
+};
+
+const github: GitHubOverview = { connections: [], localRepositories: ["acme/customer-portal"], storeOwnBodies: false };
+const gitlab: GitLabOverview = { connections: [], storeOwnBodies: false };
+
+// ----- dispatch -----------------------------------------------------------------------
+
+function handle(cmd: string, args: Args): unknown {
+  const date = (args?.date as string | undefined) ?? todayKey();
+  switch (cmd) {
+    case "get_status":
+      return status();
+    case "start_tracking":
+      running = { id: 99, startedAt: new Date().toISOString(), endedAt: null, lastHeartbeatAt: new Date().toISOString(), status: "active" };
+      return running;
+    case "stop_tracking": {
+      const stopped = { ...running!, endedAt: new Date().toISOString(), status: "stopped" as const };
+      running = null;
+      return stopped;
+    }
+    case "take_recovered_sessions":
+      return [];
+    case "get_daily_dashboard":
+      return dashboard(date);
+    case "get_privacy_settings":
+      return privacy;
+    case "set_title_mode":
+      privacy = { ...privacy, titleMode: args!.mode as PrivacyPolicy["titleMode"] };
+      return privacy;
+    case "set_privacy_rule_enabled":
+      privacy = { ...privacy, rules: privacy.rules.map((r) => (r.id === args!.id ? { ...r, enabled: Boolean(args!.enabled) } : r)) };
+      return privacy;
+    case "add_privacy_rule":
+      privacy = {
+        ...privacy,
+        rules: [...privacy.rules, { id: Date.now(), matchKind: args!.matchKind, pattern: args!.pattern, action: args!.action, enabled: true } as PrivacyPolicy["rules"][number]],
+      };
+      return privacy;
+    case "delete_privacy_rule":
+      privacy = { ...privacy, rules: privacy.rules.filter((r) => r.id !== args!.id) };
+      return privacy;
+    case "get_day_review":
+      return dayReview(date);
+    case "allocation_history":
+      return history(args!.allocationId as number);
+    case "get_project_overview":
+      return projects;
+    case "get_window_context":
+    case "set_activity_project":
+      return windowContext(date);
+    case "get_category_rules":
+      return categoryRules(date);
+    case "get_git_overview":
+      return git;
+    case "get_github_overview":
+      return github;
+    case "get_gitlab_overview":
+      return gitlab;
+    case "export_json":
+      return {
+        path: "C:\\Users\\dev\\Documents\\worklog.json", bytes: 18_432, dayCount: 1, sessionCount: 2, activityCount: 120,
+        schemaVersion: args?.includeEntries ? "1.1" : "1.0", entryCount: 1, draftCount: 1, changedCount: 0,
+      } satisfies ExportResult;
+    case "choose_git_folder":
+      return null;
+    case "plugin:event|listen":
+      return 1;
+    case "plugin:event|unlisten":
+      return null;
+    default:
+      if (/^(get|list)_/.test(cmd)) throw { kind: "mock", message: `The dev mock has no data for ${cmd}.` };
+      // Changes succeed without effect; the reload shows the same fixture.
+      console.info("[mockTauri]", cmd, args);
+      return cmd.startsWith("accept_") || cmd.startsWith("reject_") || cmd.startsWith("split_") ? 1 : null;
+  }
+}
+
+export function installMockTauri() {
+  let nextCallback = 1;
+  const w = window as unknown as Record<string, unknown>;
+  w.__TAURI_INTERNALS__ = {
+    invoke: (cmd: string, args?: Args) =>
+      new Promise((resolve, reject) => {
+        window.setTimeout(() => {
+          try {
+            resolve(structuredClone(handle(cmd, args)));
+          } catch (e) {
+            reject(e);
+          }
+        }, 120);
+      }),
+    transformCallback: () => nextCallback++,
+    unregisterCallback: () => {},
+    convertFileSrc: (path: string) => path,
+    metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
+  };
+  w.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+  console.info("[mockTauri] Using made-up fixture data; the real backend is not connected.");
+}

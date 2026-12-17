@@ -25,8 +25,8 @@ import { changeLabel, type Names } from "../lib/reviewLabels";
 const MAX_NOTE = 2000;
 const CATEGORIES = Object.keys(CATEGORY_LABEL) as ActivityCategory[];
 const STATUS = { draft: "Draft", approved: "Approved", rejected: "Rejected" } as const;
-const BUTTON = "rounded border border-slate-300 px-2 py-0.5 text-xs disabled:opacity-50";
-const PRIMARY = "rounded border border-emerald-600 bg-emerald-50 px-2 py-0.5 text-xs text-emerald-800 disabled:opacity-50";
+const BUTTON = "rounded border border-strong px-2 py-0.5 text-xs disabled:opacity-50";
+const PRIMARY = "rounded border border-emerald-600 bg-success-soft px-2 py-0.5 text-xs text-success disabled:opacity-50";
 
 /** Runs a change and reloads; resolves to whether it was stored (forms stay open otherwise). */
 type Act = (change: () => Promise<unknown>) => Promise<boolean>;
@@ -77,10 +77,10 @@ function FieldsForm({
   const keepsArchived = value.project !== null && !active.some((p) => p.id === value.project);
   return (
     <div className="grid gap-2 text-xs sm:grid-cols-2">
-      <label className="flex flex-col gap-0.5 text-slate-600">
+      <label className="flex flex-col gap-0.5 text-muted">
         Project
         <select
-          className="rounded border border-slate-300 px-1 py-0.5"
+          className="rounded border border-strong px-1 py-0.5"
           value={value.project ?? ""}
           onChange={(e) => onChange({ ...value, project: e.target.value === "" ? null : Number(e.target.value) })}
           data-field="project"
@@ -96,10 +96,10 @@ function FieldsForm({
           ))}
         </select>
       </label>
-      <label className="flex flex-col gap-0.5 text-slate-600">
+      <label className="flex flex-col gap-0.5 text-muted">
         Category
         <select
-          className="rounded border border-slate-300 px-1 py-0.5"
+          className="rounded border border-strong px-1 py-0.5"
           value={value.category ?? ""}
           onChange={(e) =>
             onChange({ ...value, category: e.target.value === "" ? null : (e.target.value as ActivityCategory) })
@@ -114,12 +114,12 @@ function FieldsForm({
           ))}
         </select>
       </label>
-      <label className="flex flex-col gap-0.5 text-slate-600 sm:col-span-2">
+      <label className="flex flex-col gap-0.5 text-muted sm:col-span-2">
         <span>
-          Note <span className="text-slate-400">({value.note.length}/{MAX_NOTE})</span>
+          Note <span className="text-faint">({value.note.length}/{MAX_NOTE})</span>
         </span>
         <textarea
-          className="rounded border border-slate-300 px-1 py-0.5"
+          className="rounded border border-strong px-1 py-0.5"
           rows={2}
           maxLength={MAX_NOTE}
           value={value.note}
@@ -153,7 +153,7 @@ function EditForm({
 }) {
   const [value, setValue] = useState<Fields>({ project: a.project, category: a.category, note: a.note ?? "" });
   return (
-    <div className="mt-2 rounded border border-slate-200 bg-slate-50 p-2" data-editor="edit">
+    <div className="mt-2 rounded border border-subtle bg-surface-2 p-2" data-editor="edit">
       <FieldsForm value={value} onChange={setValue} projects={projects} name={name} />
       <div className="mt-2 flex gap-2">
         <button
@@ -205,9 +205,9 @@ function SplitForm({
     void act(() => api.splitAllocation(a.id, split)).then((ok) => ok && onDone());
   };
   return (
-    <div className="mt-2 rounded border border-slate-200 bg-slate-50 p-2 text-xs" data-editor="split">
+    <div className="mt-2 rounded border border-subtle bg-surface-2 p-2 text-xs" data-editor="split">
       {!unobserved && (
-        <div className="mb-1 flex gap-3 text-slate-600">
+        <div className="mb-1 flex gap-3 text-muted">
           <label className="flex items-center gap-1">
             <input type="radio" checked={mode === "at"} onChange={() => setMode("at")} /> At a time
           </label>
@@ -217,20 +217,20 @@ function SplitForm({
         </div>
       )}
       {mode === "at" ? (
-        <label className="flex items-center gap-1 text-slate-600">
+        <label className="flex items-center gap-1 text-muted">
           Time after which it moves to a new entry:
           <input
             type="time"
-            className="rounded border border-slate-300 px-1 py-0.5"
+            className="rounded border border-strong px-1 py-0.5"
             value={time}
             onChange={(e) => setTime(e.target.value)}
             data-field="split-at"
           />
-          <span className="text-slate-400">(within {span(a)})</span>
+          <span className="text-faint">(within {span(a)})</span>
         </label>
       ) : (
         <ul className="space-y-0.5">
-          <li className="text-slate-600">Ranges that move to a new entry:</li>
+          <li className="text-muted">Ranges that move to a new entry:</li>
           {a.slices.map((s, i) => (
             <li key={i}>
               <label className="flex items-center gap-1">
@@ -247,7 +247,7 @@ function SplitForm({
                 <span className="font-mono">
                   {formatTime(s.start)}–{formatTime(s.end)}
                 </span>
-                <span className="text-slate-500">
+                <span className="text-muted">
                   {s.source.kind === "idle" ? "idle" : "activity"} · {formatDuration(ms(s))}
                 </span>
               </label>
@@ -255,7 +255,7 @@ function SplitForm({
           ))}
         </ul>
       )}
-      <p className="mt-1 text-slate-500">Both parts keep the project, category and note.</p>
+      <p className="mt-1 text-muted">Both parts keep the project, category and note.</p>
       <div className="mt-2 flex gap-2">
         <button type="button" className={PRIMARY} disabled={busy || !ready} onClick={submit}>
           Split
@@ -376,7 +376,7 @@ function HistoryDrawer({ a, name, onClose }: { a: Allocation; name: Names; onClo
   }, [a.id, a.updatedAt]);
   return (
     <aside
-      className="fixed inset-y-0 right-0 z-20 w-full max-w-md overflow-y-auto border-l border-slate-200 bg-white p-4 shadow-xl"
+      className="fixed inset-y-0 right-0 z-20 w-full max-w-md overflow-y-auto border-l border-subtle bg-surface p-4 shadow-xl"
       aria-label={`History of entry ${a.id}`}
       data-history={a.id}
     >
@@ -386,29 +386,29 @@ function HistoryDrawer({ a, name, onClose }: { a: Allocation; name: Names; onClo
           Close
         </button>
       </div>
-      <p className="mt-1 text-xs text-slate-500">
+      <p className="mt-1 text-xs text-muted">
         Every change, oldest first. The log is append-only; it holds times, ids and codes, never window titles.
       </p>
-      {error && <p className="mt-2 text-xs text-rose-700">{error}</p>}
-      {events === null && !error && <p className="mt-2 text-xs text-slate-500">Loading…</p>}
+      {error && <p className="mt-2 text-xs text-danger-text">{error}</p>}
+      {events === null && !error && <p className="mt-2 text-xs text-muted">Loading…</p>}
       <ol className="mt-2 space-y-2">
         {(events ?? []).map((e) => {
           const lines = describeEvent(e, a.id, name);
           return (
-            <li key={e.id} className="rounded border border-slate-100 p-2 text-xs" data-action={e.action}>
+            <li key={e.id} className="rounded border border-subtle p-2 text-xs" data-action={e.action}>
               <div className="flex justify-between">
                 <span className="font-medium">{ACTION[e.action] ?? e.action}</span>
-                <span className="text-slate-500">{new Date(e.at).toLocaleString()}</span>
+                <span className="text-muted">{new Date(e.at).toLocaleString()}</span>
               </div>
               {lines.length > 0 ? (
-                <ul className="mt-1 list-disc pl-4 text-slate-600">
+                <ul className="mt-1 list-disc pl-4 text-muted">
                   {lines.map((l, i) => (
                     <li key={i}>{l}</li>
                   ))}
                 </ul>
               ) : (
                 e.action !== "approve" &&
-                e.action !== "reopen" && <p className="mt-1 text-slate-500">No field changed.</p>
+                e.action !== "reopen" && <p className="mt-1 text-muted">No field changed.</p>
               )}
             </li>
           );
@@ -444,7 +444,7 @@ function ApproveWarning({
     <div
       role="alertdialog"
       aria-label="Approve changed entries"
-      className="mt-2 rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900"
+      className="mt-2 rounded border border-warn/40 bg-warn-soft p-2 text-xs text-warn"
       data-approve-warning
     >
       <p className="font-medium">
@@ -513,7 +513,7 @@ function EntryRow({
   const draft = a.status === "draft";
   const approve = () => void act(() => api.approveAllocations([a.id])).then(() => setConfirming(false));
   return (
-    <li className="border-t border-slate-100 py-2" data-allocation={a.id}>
+    <li className="border-t border-subtle py-2" data-allocation={a.id}>
       <div className="flex flex-wrap items-baseline gap-2">
         {draft && (
           <input
@@ -523,27 +523,27 @@ function EntryRow({
             onChange={(e) => onSelect(e.target.checked)}
           />
         )}
-        <span className="whitespace-nowrap font-mono text-xs text-slate-500">{span(a)}</span>
+        <span className="whitespace-nowrap font-mono text-xs text-muted">{span(a)}</span>
         <span className="font-medium">{formatDuration(view.observedMs + view.unobservedMs)}</span>
         <span>{a.project !== null ? name(a.project) : "No project"}</span>
-        <span className="text-slate-500">·</span>
+        <span className="text-muted">·</span>
         <span>{a.category ? CATEGORY_LABEL[a.category] : "No category"}</span>
         <span
-          className={`rounded px-1.5 py-0.5 text-xs ${a.status === "approved" ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-700"}`}
+          className={`rounded px-1.5 py-0.5 text-xs ${a.status === "approved" ? "bg-success-soft text-success" : "bg-surface-2 text-muted"}`}
           data-status={a.status}
         >
           {STATUS[a.status]}
         </span>
         {a.origin === "unobserved_manual" && (
-          <span className="rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-800">Not observed</span>
+          <span className="rounded bg-warn-soft px-1.5 py-0.5 text-xs text-warn">Not observed</span>
         )}
-        {a.origin === "suggestion_edited" && <span className="text-xs text-slate-500">(suggestion, edited)</span>}
-        {a.origin === "manual" && <span className="text-xs text-slate-500">(chosen by you)</span>}
+        {a.origin === "suggestion_edited" && <span className="text-xs text-muted">(suggestion, edited)</span>}
+        {a.origin === "manual" && <span className="text-xs text-muted">(chosen by you)</span>}
       </div>
-      {a.note && <p className="mt-1 whitespace-pre-wrap text-xs text-slate-600">{a.note}</p>}
+      {a.note && <p className="mt-1 whitespace-pre-wrap text-xs text-muted">{a.note}</p>}
       {view.changes.length > 0 && (
         <ul
-          className={`mt-1 list-disc pl-5 text-xs ${view.orphaned ? "text-rose-700" : "text-amber-800"}`}
+          className={`mt-1 list-disc pl-5 text-xs ${view.orphaned ? "text-danger-text" : "text-warn"}`}
           data-changes
         >
           <li className="-ml-5 list-none font-medium">Changed since you decided (your entry is unchanged):</li>
@@ -697,10 +697,10 @@ function NewEntryForm({
   const total = slices.reduce((sum, s) => sum + ms(s), 0);
   const ready = slices.length > 0 && (value.project !== null || value.category !== null);
   return (
-    <div className="mt-2 rounded border border-slate-200 bg-slate-50 p-2 text-xs" data-editor="new">
-      <p className="text-slate-600">Choose recorded time that is in no entry yet:</p>
+    <div className="mt-2 rounded border border-subtle bg-surface-2 p-2 text-xs" data-editor="new">
+      <p className="text-muted">Choose recorded time that is in no entry yet:</p>
       {pieces.length === 0 ? (
-        <p className="mt-1 text-slate-500">All recorded time of this day is in an entry.</p>
+        <p className="mt-1 text-muted">All recorded time of this day is in an entry.</p>
       ) : (
         <ul className="mt-1 max-h-48 space-y-0.5 overflow-y-auto">
           {pieces.map((p) => (
@@ -719,7 +719,7 @@ function NewEntryForm({
                 <span className="font-mono">
                   {formatTime(p.slice.start)}–{formatTime(p.slice.end)}
                 </span>
-                <span className="text-slate-500">
+                <span className="text-muted">
                   {p.label} · {formatDuration(ms(p.slice))}
                 </span>
               </label>
@@ -727,12 +727,12 @@ function NewEntryForm({
           ))}
         </ul>
       )}
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-slate-600">
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-muted">
         Only from
-        <input type="time" className="rounded border border-slate-300 px-1" value={from} onChange={(e) => setFrom(e.target.value)} />
+        <input type="time" className="rounded border border-strong px-1" value={from} onChange={(e) => setFrom(e.target.value)} />
         to
-        <input type="time" className="rounded border border-slate-300 px-1" value={to} onChange={(e) => setTo(e.target.value)} />
-        <span className="text-slate-400">(optional)</span>
+        <input type="time" className="rounded border border-strong px-1" value={to} onChange={(e) => setTo(e.target.value)} />
+        <span className="text-faint">(optional)</span>
         <span className="font-medium">Selected: {formatDuration(total)}</span>
       </div>
       <div className="mt-2">
@@ -783,16 +783,16 @@ function UnobservedForm({
   const length = start && end ? new Date(end).getTime() - new Date(start).getTime() : 0;
   const ready = length > 0 && (value.project !== null || value.category !== null);
   return (
-    <div className="mt-2 rounded border border-amber-200 bg-amber-50/40 p-2 text-xs" data-editor="unobserved">
-      <p className="text-slate-600">
+    <div className="mt-2 rounded border border-warn/30 bg-warn-soft p-2 text-xs" data-editor="unobserved">
+      <p className="text-muted">
         Time the app did not observe, such as a meeting away from the computer. It is never counted as observed time
         and is refused where anything was recorded.
       </p>
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-slate-600">
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-muted">
         From
-        <input type="time" className="rounded border border-slate-300 px-1" value={from} onChange={(e) => setFrom(e.target.value)} data-field="unobserved-from" />
+        <input type="time" className="rounded border border-strong px-1" value={from} onChange={(e) => setFrom(e.target.value)} data-field="unobserved-from" />
         to
-        <input type="time" className="rounded border border-slate-300 px-1" value={to} onChange={(e) => setTo(e.target.value)} data-field="unobserved-to" />
+        <input type="time" className="rounded border border-strong px-1" value={to} onChange={(e) => setTo(e.target.value)} data-field="unobserved-to" />
         {length > 0 && <span className="font-medium">{formatDuration(length)}</span>}
       </div>
       <div className="mt-2">
@@ -907,7 +907,7 @@ export function DayReviewEntries({
   return (
     <section data-entries>
       <h3 className="mt-4 text-sm font-semibold">Your entries ({observed.length + unobserved.length})</h3>
-      <p className="mt-1 text-xs text-slate-500">
+      <p className="mt-1 text-xs text-muted">
         Observed time in entries: {formatDuration(approvedObserved)} approved, {formatDuration(draftObserved)} draft.
         Nothing is approved without you.
       </p>
@@ -925,7 +925,7 @@ export function DayReviewEntries({
         </button>
         {drafts.length > 0 && (
           <>
-            <span className="ml-2 text-slate-500">
+            <span className="ml-2 text-muted">
               {selected.size} of {drafts.length} drafts selected
             </span>
             <button
@@ -994,16 +994,16 @@ export function DayReviewEntries({
         <UnobservedForm date={date} projects={projects} name={name} busy={busy} act={act} onDone={() => setAdding(null)} />
       )}
 
-      {observed.length === 0 && <p className="mt-2 text-xs text-slate-500">No entries of observed time yet.</p>}
+      {observed.length === 0 && <p className="mt-2 text-xs text-muted">No entries of observed time yet.</p>}
       <ul className="mt-1">{observed.map(row)}</ul>
 
       <h4 className="mt-4 text-sm font-semibold" data-unobserved-total={unobservedTotal}>
         Added, not observed ({formatDuration(unobservedTotal)})
       </h4>
-      <p className="text-xs text-slate-500">
+      <p className="text-xs text-muted">
         Time you added that the app did not record. Always totalled apart from observed time.
       </p>
-      {unobserved.length === 0 && <p className="mt-1 text-xs text-slate-500">None.</p>}
+      {unobserved.length === 0 && <p className="mt-1 text-xs text-muted">None.</p>}
       <ul className="mt-1">{unobserved.map(row)}</ul>
 
       {historyOf && <HistoryDrawer a={historyOf} name={name} onClose={() => setHistory(null)} />}
