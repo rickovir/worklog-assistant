@@ -528,7 +528,9 @@ function handle(cmd: string, args: Args): unknown {
     case "export_json":
       return {
         path: "C:\\Users\\dev\\Documents\\worklog.json", bytes: 18_432, dayCount: 1, sessionCount: 2, activityCount: 120,
-        schemaVersion: args?.includeEntries ? "1.1" : "1.0", entryCount: 1, draftCount: 1, changedCount: 0,
+        schemaVersion: args?.includeEntries ? (args?.includeActivity ? "1.2" : "1.1") : "1.0",
+        entryCount: 1, draftCount: 1, changedCount: 0,
+        eventCount: args?.includeEntries && args?.includeActivity ? 6 : 0,
       } satisfies ExportResult;
     case "choose_git_folder":
       return null;

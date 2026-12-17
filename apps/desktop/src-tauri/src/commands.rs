@@ -16,10 +16,11 @@ use worklog_core::{
     TrackingSession, build_daily_dashboard, local_day_bounds,
 };
 use worklog_exporter::{
-    DateRange, EntryInput, ExportDays, ExportOptions, ProjectInfo, build_export,
+    ActivityEventInput, ActivityInput, DateRange, EntryInput, ExportDays, ExportOptions,
+    ProjectInfo, RepositoryInput, build_export, build_export_with_activity,
     build_export_with_entries, v1, write_export,
 };
-use worklog_storage::{EntriesSnapshot, OpenMode, SqliteStore, StoreOptions};
+use worklog_storage::{DevelopmentActivity, EntriesSnapshot, OpenMode, SqliteStore, StoreOptions};
 use worklog_tracker::{CurrentSegment, TrackerStatus};
 
 use crate::error::CommandError;
@@ -173,7 +174,8 @@ pub struct ExportResult {
     session_count: u32,
     /// Activity entries exported.
     activity_count: usize,
-    /// `schemaVersion` written: "1.0", or "1.1" with your approved entries.
+    /// `schemaVersion` written: "1.0", "1.1" with your approved entries, or "1.2" with
+    /// your development activity too.
     schema_version: String,
     /// Approved entries written (0 without entries).
     entry_count: u32,
@@ -182,6 +184,8 @@ pub struct ExportResult {
     draft_count: u32,
     /// Approved entries written with a change since you decided (0 without entries).
     changed_count: u32,
+    /// Your development events written (0 unless schema 1.2).
+    event_count: usize,
 }
 
 /// The result of writing `document` to `path` (`bytes` long).
@@ -202,12 +206,44 @@ fn export_result(path: &Path, bytes: u64, document: &v1::ExportDocument) -> Expo
         entry_count: entries.approved_count,
         draft_count: entries.draft_count,
         changed_count: entries.changed_count,
+        event_count: document
+            .days
+            .iter()
+            .filter_map(|d| d.activity.as_ref())
+            .map(Vec::len)
+            .sum(),
     }
 }
 
-/// Moves an entries snapshot into the exporter's input: the records and policy, and
-/// your decisions with their change codes, linked kinds and projects.
-fn entry_input(snapshot: EntriesSnapshot) -> (DayRecords, PrivacyPolicy, EntryInput) {
+/// What an export file holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Contents {
+    /// Recorded activity only (schema 1.0).
+    Records,
+    /// With your approved entries (schema 1.1).
+    Entries,
+    /// With your approved entries and development activity (schema 1.2).
+    EntriesAndActivity,
+}
+
+impl Contents {
+    /// Development activity is written only with entries (the dialog's switch is
+    /// nested under "Include approved entries").
+    const fn from_flags(include_entries: bool, include_activity: bool) -> Self {
+        match (include_entries, include_activity) {
+            (false, _) => Self::Records,
+            (true, false) => Self::Entries,
+            (true, true) => Self::EntriesAndActivity,
+        }
+    }
+}
+
+/// Moves an entries snapshot into the exporter's input: the records and policy, your
+/// decisions with their change codes, linked kinds and projects, and your development
+/// activity when it was read.
+fn entry_input(
+    snapshot: EntriesSnapshot,
+) -> (DayRecords, PrivacyPolicy, EntryInput, Option<ActivityInput>) {
     let EntriesSnapshot {
         records,
         policy,
@@ -215,7 +251,7 @@ fn entry_input(snapshot: EntriesSnapshot) -> (DayRecords, PrivacyPolicy, EntryIn
         changes,
         evidence_kinds,
         projects,
-        activity: _,
+        activity,
     } = snapshot;
     let input = EntryInput {
         allocations,
@@ -230,21 +266,62 @@ fn entry_input(snapshot: EntriesSnapshot) -> (DayRecords, PrivacyPolicy, EntryIn
             })
             .collect(),
     };
-    (records, policy, input)
+    (records, policy, input, activity.map(activity_input))
+}
+
+/// Moves your development activity into the exporter's input.
+fn activity_input(activity: DevelopmentActivity) -> ActivityInput {
+    let DevelopmentActivity {
+        events,
+        repositories,
+        change_requests,
+    } = activity;
+    ActivityInput {
+        events: events
+            .into_iter()
+            .map(|e| ActivityEventInput {
+                date: e.date,
+                revision: e.revision,
+                project: e.project,
+                repository: e.repository,
+            })
+            .collect(),
+        repositories: repositories
+            .into_iter()
+            .map(|r| RepositoryInput {
+                repository: r.repository,
+                provider: r.provider,
+                project: r.project,
+            })
+            .collect(),
+        change_requests,
+    }
 }
 
 /// Reads `days` from `store` in one snapshot and builds the export document: schema
-/// 1.0 exactly as before when `include_entries` is false, 1.1 with your approved
-/// entries when it is true (ADR-0019).
+/// 1.0 exactly as before for [`Contents::Records`], 1.1 with your approved entries
+/// (ADR-0019), or 1.2 with your development activity too (Stage 12).
 fn build_document<Tz: TimeZone>(
     store: &SqliteStore,
     days: &ExportDays,
     tz: &Tz,
     options: &ExportOptions,
-    include_entries: bool,
+    contents: Contents,
 ) -> Result<v1::ExportDocument, CommandError> {
-    if include_entries {
-        let (records, policy, input) = entry_input(store.entries_snapshot(days.windows())?);
+    if contents == Contents::EntriesAndActivity {
+        let snapshot = store.entries_snapshot_with_activity(days.windows())?;
+        let (records, policy, input, activity) = entry_input(snapshot);
+        Ok(build_export_with_activity(
+            days,
+            tz,
+            &records,
+            &policy,
+            options,
+            &input,
+            &activity.unwrap_or_default(),
+        ))
+    } else if contents == Contents::Entries {
+        let (records, policy, input, _) = entry_input(store.entries_snapshot(days.windows())?);
         Ok(build_export_with_entries(
             days, tz, &records, &policy, options, &input,
         ))
@@ -281,7 +358,9 @@ pub(crate) fn gap_threshold(state: &AppState) -> Result<TimeDelta, CommandError>
 /// is opened read-only and read in one snapshot; the file is written atomically.
 ///
 /// With `includeEntries` the file also holds your approved entries (schema 1.1,
-/// ADR-0019); without it the file is schema 1.0, exactly as before.
+/// ADR-0019); without it the file is schema 1.0, exactly as before. With
+/// `includeActivity` as well it also holds your development activity (schema 1.2,
+/// Stage 12); `includeActivity` without `includeEntries` changes nothing.
 #[tauri::command]
 pub async fn export_json(
     app: AppHandle,
@@ -289,7 +368,9 @@ pub async fn export_json(
     start_date: String,
     end_date: String,
     include_entries: bool,
+    include_activity: bool,
 ) -> Result<Option<ExportResult>, CommandError> {
+    let contents = Contents::from_flags(include_entries, include_activity);
     let range = DateRange::new(parse_date(&start_date)?, parse_date(&end_date)?)?;
     let db = state.db_path.clone();
     let gap_threshold = gap_threshold(&state)?;
@@ -318,7 +399,7 @@ pub async fn export_json(
             generated_at: Utc::now(),
             generator_version: app.package_info().version.to_string(),
         };
-        let document = build_document(&store, &days, &Local, &options, include_entries)?;
+        let document = build_document(&store, &days, &Local, &options, contents)?;
         let bytes = write_export(&document, &path)?;
         Ok(Some(export_result(&path, bytes, &document)))
     })
@@ -594,7 +675,8 @@ mod tests {
         fn without_entries_the_file_is_schema_1_0_exactly_as_before() {
             let store = store_with_entries();
             let days = day();
-            let document = build_document(&store, &days, &Utc, &options(), false).unwrap();
+            let document =
+                build_document(&store, &days, &Utc, &options(), Contents::Records).unwrap();
             let snapshot = store.export_snapshot(days.start(), days.end()).unwrap();
             let before = build_export(&days, &Utc, &snapshot.records, &snapshot.policy, &options());
             assert_eq!(to_json(&document).unwrap(), to_json(&before).unwrap());
@@ -619,11 +701,13 @@ mod tests {
         fn with_entries_the_file_is_schema_1_1_and_the_result_counts_them() {
             let store = store_with_entries();
             let days = day();
-            let document = build_document(&store, &days, &Utc, &options(), true).unwrap();
+            let document =
+                build_document(&store, &days, &Utc, &options(), Contents::Entries).unwrap();
             assert_eq!(document.schema_version, v1::SCHEMA_VERSION_1_1);
 
             // The 1.0 part is what the export without entries writes.
-            let without = build_document(&store, &days, &Utc, &options(), false).unwrap();
+            let without =
+                build_document(&store, &days, &Utc, &options(), Contents::Records).unwrap();
             assert_eq!(
                 document.summary.session_count,
                 without.summary.session_count
@@ -646,13 +730,146 @@ mod tests {
             assert_eq!(result.activity_count, 2);
         }
 
+        /// [`store_with_entries`] plus a commit of yours at 02:05 in a clone of
+        /// `scm.example.com/team/worklog`, with a body and a changed file.
+        fn store_with_activity() -> SqliteStore {
+            use std::collections::{BTreeMap, BTreeSet};
+            use worklog_evidence::{
+                Actor, Body, CloneSighting, CommitAttributes, CommitFacts, CommitSha, Email,
+                EmailIdentity, EvidenceAttributes, EvidenceItem, EvidenceRevision, FileChange,
+                IdentitySet, IdentitySource, LocalClone, RemoteRepositoryKey, RevisionDraft,
+            };
+            use worklog_storage::NewEvidenceSource;
+
+            let now = utc("2026-12-07T12:00:00Z");
+            let mut store = store_with_entries();
+            let git = store
+                .add_evidence_source(&NewEvidenceSource::local_git(), now)
+                .unwrap();
+            let run = store.start_sync_run(git, now).unwrap();
+            let remote =
+                RemoteRepositoryKey::from_remote_url("https://scm.example.com/team/worklog")
+                    .unwrap();
+            let clone = LocalClone::new(
+                r"C:\src\worklog",
+                r"C:\src\worklog\.git",
+                BTreeSet::new(),
+                BTreeMap::from([("origin".to_owned(), remote)]),
+            )
+            .unwrap();
+            store.upsert_local_clone(&clone, now).unwrap();
+            let identities = IdentitySet::new(vec![EmailIdentity {
+                email: Email::parse("me@example.com").unwrap(),
+                source: IdentitySource::GlobalGitConfig,
+                enabled: true,
+            }]);
+            let at = utc("2026-12-07T02:05:00Z");
+            let sha = CommitSha::parse(&"a1".repeat(20)).unwrap();
+            let facts = CommitFacts {
+                author_email: "me@example.com".into(),
+                author_name: "Me".into(),
+                committer_email: "me@example.com".into(),
+                committer_name: "Me".into(),
+                parents: vec![],
+                authored_at: at,
+                committed_at: at,
+                subject: "PROJ-7 Export development activity".into(),
+                body: Some(Body::try_from("private body".to_owned()).unwrap()),
+                files: vec![FileChange {
+                    path: "src/private_path.rs".into(),
+                    lines_added: Some(3),
+                    lines_removed: Some(1),
+                }],
+            };
+            let commit = EvidenceRevision::new(
+                EvidenceItem::commit(&sha),
+                RevisionDraft {
+                    occurred_at: at,
+                    repository: None,
+                    url: None,
+                    actor: Actor::Me,
+                    attributes: EvidenceAttributes::Commit(
+                        CommitAttributes::from_facts(&identities, facts).unwrap(),
+                    ),
+                },
+            )
+            .unwrap();
+            store
+                .record_commit(
+                    git,
+                    run,
+                    &commit,
+                    &CloneSighting {
+                        commit: sha,
+                        clone: clone.id().clone(),
+                        ref_name: "refs/heads/main".into(),
+                        seen_at: now,
+                    },
+                )
+                .unwrap();
+            store
+        }
+
+        #[test]
+        fn with_activity_the_file_is_schema_1_2_and_the_result_counts_events() {
+            let store = store_with_activity();
+            let days = day();
+            let document = build_document(
+                &store,
+                &days,
+                &Utc,
+                &options(),
+                Contents::EntriesAndActivity,
+            )
+            .unwrap();
+            assert_eq!(document.schema_version, v1::SCHEMA_VERSION_1_2);
+            let events = document.days[0].activity.as_ref().unwrap();
+            assert_eq!(events.len(), 1);
+            assert_eq!(events[0].short_sha.as_deref(), Some("a1a1a1a"));
+            assert_eq!(events[0].ticket_keys, ["PROJ-7"]);
+            let repositories = document.repositories.as_ref().unwrap();
+            assert_eq!(repositories[0].path.as_deref(), Some("team/worklog"));
+            let text = String::from_utf8(to_json(&document).unwrap()).unwrap();
+            for leaked in ["scm.example.com", "private", r"C:\\src", "a1a1a1a1"] {
+                assert!(!text.contains(leaked), "{leaked} leaked");
+            }
+
+            // The 1.1 part is what the export with entries only writes.
+            let entries =
+                build_document(&store, &days, &Utc, &options(), Contents::Entries).unwrap();
+            assert!(entries.days[0].activity.is_none());
+            assert_eq!(entries.schema_version, v1::SCHEMA_VERSION_1_1);
+            assert_eq!(document.sessions, entries.sessions);
+
+            let result = export_result(Path::new("out.json"), 9, &document);
+            assert_eq!(result.schema_version, "1.2");
+            assert_eq!(result.event_count, 1);
+            assert_eq!(result.entry_count, 2);
+            assert_eq!(
+                export_result(Path::new("out.json"), 9, &entries).event_count,
+                0
+            );
+        }
+
+        #[test]
+        fn activity_is_written_only_with_entries() {
+            assert_eq!(Contents::from_flags(false, true), Contents::Records);
+            assert_eq!(Contents::from_flags(false, false), Contents::Records);
+            assert_eq!(Contents::from_flags(true, false), Contents::Entries);
+            assert_eq!(
+                Contents::from_flags(true, true),
+                Contents::EntriesAndActivity
+            );
+        }
+
         #[test]
         fn entry_input_moves_every_snapshot_field() {
             let store = store_with_entries();
             let days = day();
             let snapshot = store.entries_snapshot(days.windows()).unwrap();
             let expected = snapshot.clone();
-            let (records, policy, input) = entry_input(snapshot);
+            let (records, policy, input, activity) = entry_input(snapshot);
+            assert_eq!(activity, None, "not read without the switch");
             assert_eq!(records, expected.records);
             assert_eq!(policy, expected.policy);
             assert_eq!(input.allocations, expected.allocations);

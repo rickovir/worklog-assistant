@@ -2,7 +2,10 @@
 // opened from the sidebar and the Review page. The file location is chosen in the native
 // Save dialog opened by the backend; this dialog never handles paths other than
 // displaying the result. With "Include approved entries" (ADR-0019, on by default) the
-// file is schema 1.1 with your approved Day review entries; off, it is 1.0.
+// file is schema 1.1 with your approved Day review entries; off, it is 1.0. With
+// "Include development activity" as well (Stage 12, decision F: off by default and
+// remembered) it is 1.2 with your commits, pull/merge requests, reviews, approvals and
+// comments, by title, branch and number.
 import { useEffect, useState } from "react";
 import { CalendarRange, CheckCircle2, Download, FileJson, ShieldCheck } from "lucide-react";
 import { api, errorMessage, type ExportResult, type PrivacyPolicy } from "../api";
@@ -11,6 +14,26 @@ import { privacySummary } from "../lib/privacy";
 import { Banner, Button, Dialog, Field, Input, SegmentedControl, Switch, useToast } from "../ui";
 
 const MAX_DAYS = 31;
+
+/** The development-activity switch is a frontend preference, never in the database. */
+const ACTIVITY_KEY = "worklog.export.includeActivity";
+
+function storedIncludeActivity(): boolean {
+  try {
+    return localStorage.getItem(ACTIVITY_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function rememberIncludeActivity(value: boolean) {
+  try {
+    if (value) localStorage.setItem(ACTIVITY_KEY, "true");
+    else localStorage.removeItem(ACTIVITY_KEY);
+  } catch {
+    // Not remembered; the switch still applies to this export.
+  }
+}
 
 type Outcome = { kind: "saved"; result: ExportResult } | { kind: "error"; message: string } | null;
 
@@ -35,6 +58,7 @@ function Saved({ result }: { result: ExportResult }) {
     plural(result.sessionCount, "session"),
     plural(result.activityCount, "activity", "activities"),
     ...(result.schemaVersion !== "1.0" ? [plural(result.entryCount, "approved entry", "approved entries")] : []),
+    ...(result.schemaVersion === "1.2" ? [plural(result.eventCount, "development event")] : []),
     formatBytes(result.bytes),
   ];
   return (
@@ -71,6 +95,12 @@ export function ExportDialog({
   const [end, setEnd] = useState(date);
   // Decision E (ADR-0019): on by default; off writes the unchanged 1.0 file.
   const [includeEntries, setIncludeEntries] = useState(true);
+  // Decision F (Stage 12): off by default, remembered for the next export.
+  const [includeActivity, setIncludeActivityState] = useState(storedIncludeActivity);
+  const setIncludeActivity = (value: boolean) => {
+    setIncludeActivityState(value);
+    rememberIncludeActivity(value);
+  };
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>(null);
 
@@ -94,7 +124,7 @@ export function ExportDialog({
     setBusy(true);
     setOutcome(null);
     try {
-      const result = await api.exportJson(from, to, includeEntries);
+      const result = await api.exportJson(from, to, includeEntries, includeEntries && includeActivity);
       // `null`: the Save dialog was cancelled; nothing to report.
       if (result) {
         setOutcome({ kind: "saved", result });
@@ -171,10 +201,31 @@ export function ExportDialog({
           }
         />
 
+        <Switch
+          className="ml-12"
+          checked={includeEntries && includeActivity}
+          disabled={busy || !includeEntries}
+          onCheckedChange={setIncludeActivity}
+          label="Include development activity (titles, branches, numbers)"
+          description={
+            !includeEntries
+              ? "Needs approved entries: development activity is linked to them."
+              : includeActivity
+                ? "Schema 1.2: your commits, pull and merge requests, reviews, approvals and comments on these days, with titles, branches, numbers, short commit IDs and ticket keys, linked to your entries. Never descriptions, comments' text, file names, links, server addresses or other people."
+                : "Off: no commits, pull or merge requests are exported beyond counts per entry."
+          }
+        />
+
         <div className="flex gap-3 rounded-lg bg-surface-2 px-4 py-3 text-sm text-muted">
           <ShieldCheck size={18} className="mt-0.5 shrink-0 text-accent-text" aria-hidden />
           <div className="space-y-1">
             <p>{privacySummary(privacy)}</p>
+            {includeEntries && includeActivity && (
+              <p>
+                Development activity adds the titles and branches of your commits and pull/merge requests (also of
+                requests you reviewed), which is not affected by the window-title setting.
+              </p>
+            )}
             {running && to >= today && (
               <p>The running session is included up to its last saved checkpoint (at most 30 s ago).</p>
             )}
