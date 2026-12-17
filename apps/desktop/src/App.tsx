@@ -1,15 +1,22 @@
 // Phase 2 dashboard: tracker controls, date navigation, daily summary, time per
-// application and session timelines. All data comes from Rust commands (see api.ts);
+// application and session timelines, and the day review (ADR-0018). All data comes from Rust commands (see api.ts);
 // day boundaries and aggregation are computed in the backend (ADR-0006).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage, type PrivacyPolicy, type TrackingSession } from "./api";
 import { AppUsage } from "./components/AppUsage";
 import { DateNavigator } from "./components/DateNavigator";
+import { DayReviewPanel } from "./components/DayReviewPanel";
 import { Distribution } from "./components/Distribution";
 import { ExportPanel } from "./components/ExportPanel";
+import { GitHubPanel } from "./components/GitHubPanel";
+import { GitLabPanel } from "./components/GitLabPanel";
+import { GitPanel } from "./components/GitPanel";
 import { Header } from "./components/Header";
 import { Notices } from "./components/Notices";
 import { PrivacyPanel } from "./components/PrivacyPanel";
+import { ProjectsPanel } from "./components/ProjectsPanel";
+import { WindowContextPanel } from "./components/WindowContextPanel";
+import { CategoryRulesPanel } from "./components/CategoryRulesPanel";
 import { EmptyState, ErrorState, LoadingState } from "./components/States";
 import { SummaryCards } from "./components/SummaryCards";
 import { Timeline } from "./components/Timeline";
@@ -128,7 +135,14 @@ export default function App() {
         </p>
       )}
       {body}
+      <DayReviewPanel date={date} refreshKey={refreshKey} onError={setError} />
       {privacy && <PrivacyPanel policy={privacy} onChange={updatePrivacy} />}
+      <GitPanel onError={setError} />
+      <GitHubPanel onError={setError} />
+      <GitLabPanel onError={setError} />
+      <ProjectsPanel onError={setError} />
+      <WindowContextPanel date={date} onError={setError} />
+      <CategoryRulesPanel date={date} onError={setError} />
     </main>
   );
 }

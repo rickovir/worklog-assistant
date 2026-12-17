@@ -6,17 +6,20 @@
 
 use std::path::{Path, PathBuf};
 
-use chrono::{Local, NaiveDate, TimeDelta, Utc};
+use chrono::{Local, NaiveDate, TimeDelta, TimeZone, Utc};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use worklog_core::{
-    Activity, DailyDashboard, IdlePeriod, LiveSegmentKind, LiveTail, MatchKind, PrivacyAction,
-    PrivacyPolicy, PrivacyRule, PrivacyRuleId, SessionId, TitleCaptureMode, TrackingSession,
-    build_daily_dashboard, local_day_bounds,
+    Activity, DailyDashboard, DayRecords, IdlePeriod, LiveSegmentKind, LiveTail, MatchKind,
+    PrivacyAction, PrivacyPolicy, PrivacyRule, PrivacyRuleId, SessionId, TitleCaptureMode,
+    TrackingSession, build_daily_dashboard, local_day_bounds,
 };
-use worklog_exporter::{DateRange, ExportOptions, build_export, v1, write_export};
-use worklog_storage::{OpenMode, SqliteStore, StoreOptions};
+use worklog_exporter::{
+    DateRange, EntryInput, ExportDays, ExportOptions, ProjectInfo, build_export,
+    build_export_with_entries, v1, write_export,
+};
+use worklog_storage::{EntriesSnapshot, OpenMode, SqliteStore, StoreOptions};
 use worklog_tracker::{CurrentSegment, TrackerStatus};
 
 use crate::error::CommandError;
@@ -26,7 +29,7 @@ use crate::state::AppState;
 const DEFAULT_SESSION_LIMIT: u32 = 20;
 const MAX_SESSION_LIMIT: u32 = 200;
 
-async fn blocking<T, F>(work: F) -> Result<T, CommandError>
+pub(crate) async fn blocking<T, F>(work: F) -> Result<T, CommandError>
 where
     T: Send + 'static,
     F: FnOnce() -> Result<T, CommandError> + Send + 'static,
@@ -36,7 +39,7 @@ where
         .map_err(|err| CommandError::Internal(format!("worker failed: {err}")))?
 }
 
-fn open(db_path: &Path) -> Result<SqliteStore, CommandError> {
+pub(crate) fn open(db_path: &Path) -> Result<SqliteStore, CommandError> {
     Ok(SqliteStore::open(
         db_path,
         OpenMode::ReadWriteMigrate,
@@ -106,14 +109,14 @@ pub async fn get_session_timeline(
 }
 
 /// Parses a `YYYY-MM-DD` calendar date.
-fn parse_date(date: &str) -> Result<NaiveDate, CommandError> {
+pub(crate) fn parse_date(date: &str) -> Result<NaiveDate, CommandError> {
     NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|_| {
         CommandError::InvalidInput(format!("invalid date {date:?}; expected YYYY-MM-DD"))
     })
 }
 
 /// The session this app is tracking, so its unsaved tail is shown up to now.
-fn live_tail(status: TrackerStatus) -> Option<LiveTail> {
+pub(crate) fn live_tail(status: TrackerStatus) -> Option<LiveTail> {
     let session = status.session?;
     let open_segment = status.current.map(|current| match current {
         CurrentSegment::Activity { started_at, .. } => (LiveSegmentKind::Activity, started_at),
@@ -170,6 +173,90 @@ pub struct ExportResult {
     session_count: u32,
     /// Activity entries exported.
     activity_count: usize,
+    /// `schemaVersion` written: "1.0", or "1.1" with your approved entries.
+    schema_version: String,
+    /// Approved entries written (0 without entries).
+    entry_count: u32,
+    /// Entries of the exported days still in draft: counted, not written (0 without
+    /// entries).
+    draft_count: u32,
+    /// Approved entries written with a change since you decided (0 without entries).
+    changed_count: u32,
+}
+
+/// The result of writing `document` to `path` (`bytes` long).
+fn export_result(path: &Path, bytes: u64, document: &v1::ExportDocument) -> ExportResult {
+    let entries = document.summary.entries.unwrap_or_default();
+    ExportResult {
+        path: path.display().to_string(),
+        bytes,
+        day_count: document.summary.day_count,
+        session_count: document.summary.session_count,
+        activity_count: document
+            .days
+            .iter()
+            .flat_map(|d| &d.timeline)
+            .filter(|e| matches!(e, v1::TimelineEntry::Activity { .. }))
+            .count(),
+        schema_version: document.schema_version.clone(),
+        entry_count: entries.approved_count,
+        draft_count: entries.draft_count,
+        changed_count: entries.changed_count,
+    }
+}
+
+/// Moves an entries snapshot into the exporter's input: the records and policy, and
+/// your decisions with their change codes, linked kinds and projects.
+fn entry_input(snapshot: EntriesSnapshot) -> (DayRecords, PrivacyPolicy, EntryInput) {
+    let EntriesSnapshot {
+        records,
+        policy,
+        allocations,
+        changes,
+        evidence_kinds,
+        projects,
+    } = snapshot;
+    let input = EntryInput {
+        allocations,
+        changes,
+        evidence_kinds,
+        projects: projects
+            .into_iter()
+            .map(|p| ProjectInfo {
+                id: p.id,
+                name: p.name,
+                archived: p.archived,
+            })
+            .collect(),
+    };
+    (records, policy, input)
+}
+
+/// Reads `days` from `store` in one snapshot and builds the export document: schema
+/// 1.0 exactly as before when `include_entries` is false, 1.1 with your approved
+/// entries when it is true (ADR-0019).
+fn build_document<Tz: TimeZone>(
+    store: &SqliteStore,
+    days: &ExportDays,
+    tz: &Tz,
+    options: &ExportOptions,
+    include_entries: bool,
+) -> Result<v1::ExportDocument, CommandError> {
+    if include_entries {
+        let (records, policy, input) = entry_input(store.entries_snapshot(days.windows())?);
+        Ok(build_export_with_entries(
+            days, tz, &records, &policy, options, &input,
+        ))
+    } else {
+        let snapshot = store.export_snapshot(days.start(), days.end())?;
+        Ok(build_export(
+            days,
+            tz,
+            &snapshot.records,
+            &snapshot.policy,
+            options,
+        ))
+    }
 }
 
 /// Suggested file name for the Save dialog.
@@ -181,7 +268,7 @@ fn suggested_file_name(range: DateRange) -> String {
     }
 }
 
-fn gap_threshold(state: &AppState) -> Result<TimeDelta, CommandError> {
+pub(crate) fn gap_threshold(state: &AppState) -> Result<TimeDelta, CommandError> {
     TimeDelta::from_std(state.config.gap_threshold())
         .map_err(|err| CommandError::Internal(err.to_string()))
 }
@@ -191,12 +278,16 @@ fn gap_threshold(state: &AppState) -> Result<TimeDelta, CommandError> {
 ///
 /// The path comes from the dialog on the Rust side, never from the webview. The database
 /// is opened read-only and read in one snapshot; the file is written atomically.
+///
+/// With `includeEntries` the file also holds your approved entries (schema 1.1,
+/// ADR-0019); without it the file is schema 1.0, exactly as before.
 #[tauri::command]
 pub async fn export_json(
     app: AppHandle,
     state: State<'_, AppState>,
     start_date: String,
     end_date: String,
+    include_entries: bool,
 ) -> Result<Option<ExportResult>, CommandError> {
     let range = DateRange::new(parse_date(&start_date)?, parse_date(&end_date)?)?;
     let db = state.db_path.clone();
@@ -219,33 +310,16 @@ pub async fn export_json(
             .map_err(|err| CommandError::Internal(format!("unusable file location: {err}")))?;
 
         let days = range.resolve(&Local)?;
-        let snapshot = SqliteStore::open(&db, OpenMode::ReadOnly, StoreOptions::default())?
-            .export_snapshot(days.start(), days.end())?;
-        let document = build_export(
-            &days,
-            &Local,
-            &snapshot.records,
-            &snapshot.policy,
-            &ExportOptions {
-                time_zone_name: iana_time_zone::get_timezone().ok(),
-                gap_threshold,
-                generated_at: Utc::now(),
-                generator_version: app.package_info().version.to_string(),
-            },
-        );
+        let store = SqliteStore::open(&db, OpenMode::ReadOnly, StoreOptions::default())?;
+        let options = ExportOptions {
+            time_zone_name: iana_time_zone::get_timezone().ok(),
+            gap_threshold,
+            generated_at: Utc::now(),
+            generator_version: app.package_info().version.to_string(),
+        };
+        let document = build_document(&store, &days, &Local, &options, include_entries)?;
         let bytes = write_export(&document, &path)?;
-        Ok(Some(ExportResult {
-            path: path.display().to_string(),
-            bytes,
-            day_count: document.summary.day_count,
-            session_count: document.summary.session_count,
-            activity_count: document
-                .days
-                .iter()
-                .flat_map(|d| &d.timeline)
-                .filter(|e| matches!(e, v1::TimelineEntry::Activity { .. }))
-                .count(),
-        }))
+        Ok(Some(export_result(&path, bytes, &document)))
     })
     .await
 }
@@ -381,6 +455,221 @@ mod tests {
         ] {
             let err = CommandError::from(DateRange::new(start, end).unwrap_err());
             assert!(matches!(err, CommandError::InvalidInput(_)), "{err}");
+        }
+    }
+
+    mod export {
+        use chrono::DateTime;
+        use worklog_core::{
+            ActivityDetails, ActivityStore, NewSegment, SegmentUpdate, SessionStatus, TitleState,
+        };
+        use worklog_correlation::{ActivityCategory, RowRef, Slice, UnobservedRange};
+        use worklog_exporter::to_json;
+        use worklog_storage::{EntryFields, ReviewDay};
+
+        use super::*;
+
+        fn utc(s: &str) -> DateTime<Utc> {
+            s.parse().unwrap()
+        }
+
+        fn options() -> ExportOptions {
+            ExportOptions {
+                time_zone_name: Some("UTC".into()),
+                gap_threshold: TimeDelta::minutes(5),
+                generated_at: utc("2026-12-07T12:00:00Z"),
+                generator_version: "test".into(),
+            }
+        }
+
+        fn day() -> ExportDays {
+            DateRange::single(NaiveDate::from_ymd_opt(2026, 12, 7).unwrap())
+                .resolve(&Utc)
+                .unwrap()
+        }
+
+        /// A finished session on 2026-12-07 (UTC) with two activities, an approved
+        /// entry on the first one in project "Worklog", an approved unobserved entry
+        /// and a draft on the second activity. Another project is never used.
+        fn store_with_entries() -> SqliteStore {
+            let now = utc("2026-12-07T12:00:00Z");
+            let mut store = SqliteStore::open_in_memory().unwrap();
+            let session = store.start_session(utc("2026-12-07T02:00:00Z")).unwrap();
+            let mut open = None;
+            for (at, name) in [
+                ("2026-12-07T02:00:00Z", "Code.exe"),
+                ("2026-12-07T02:20:00Z", "Teams.exe"),
+            ] {
+                open = store
+                    .apply_update(&SegmentUpdate {
+                        session_id: session.id,
+                        heartbeat_at: utc(at),
+                        extend: open.map(|o| (o, utc(at))),
+                        discard: None,
+                        open: Some((
+                            NewSegment::Activity(ActivityDetails {
+                                pid: Some(1),
+                                process_name: Some(name.into()),
+                                executable_path: None,
+                                window_title: Some(format!("{name} window")),
+                                title_state: TitleState::Full,
+                            }),
+                            utc(at),
+                        )),
+                    })
+                    .unwrap();
+            }
+            store
+                .finish_session(
+                    session.id,
+                    utc("2026-12-07T02:30:00Z"),
+                    SessionStatus::Stopped,
+                    open.map(|o| (o, utc("2026-12-07T02:30:00Z"))),
+                )
+                .unwrap();
+            let project = store.create_project_with("Worklog", None, now).unwrap();
+            store.create_project_with("Unused", None, now).unwrap();
+
+            let days = day();
+            let review_day = ReviewDay {
+                day: days.windows()[0],
+                time_zone: "UTC".into(),
+                utc_offset_minutes: 0,
+                gap_threshold: TimeDelta::minutes(5),
+                live: None,
+                now,
+            };
+            let rows = store
+                .export_snapshot(days.start(), days.end())
+                .unwrap()
+                .records
+                .activities;
+            let slice = |i: usize| Slice {
+                source: RowRef::Activity(rows[i].id),
+                start: rows[i].started_at,
+                end: rows[i].ended_at,
+            };
+            let observed = store
+                .allocate_ranges(
+                    &review_day,
+                    &[slice(0)],
+                    &EntryFields {
+                        project: Some(project),
+                        category: Some(ActivityCategory::Development),
+                        note: Some("Export command".into()),
+                    },
+                )
+                .unwrap();
+            let added = store
+                .add_unobserved_time(
+                    &review_day,
+                    UnobservedRange {
+                        start: utc("2026-12-07T05:00:00Z"),
+                        end: utc("2026-12-07T05:30:00Z"),
+                    },
+                    &EntryFields {
+                        project: None,
+                        category: Some(ActivityCategory::MeetingDiscussion),
+                        note: None,
+                    },
+                )
+                .unwrap();
+            store
+                .allocate_ranges(
+                    &review_day,
+                    &[slice(1)],
+                    &EntryFields {
+                        project: None,
+                        category: Some(ActivityCategory::MeetingDiscussion),
+                        note: Some("draft".into()),
+                    },
+                )
+                .unwrap();
+            store.approve_allocations(&[observed, added], now).unwrap();
+            store
+        }
+
+        #[test]
+        fn without_entries_the_file_is_schema_1_0_exactly_as_before() {
+            let store = store_with_entries();
+            let days = day();
+            let document = build_document(&store, &days, &Utc, &options(), false).unwrap();
+            let snapshot = store.export_snapshot(days.start(), days.end()).unwrap();
+            let before = build_export(&days, &Utc, &snapshot.records, &snapshot.policy, &options());
+            assert_eq!(to_json(&document).unwrap(), to_json(&before).unwrap());
+            assert_eq!(document.schema_version, v1::SCHEMA_VERSION);
+            assert!(document.summary.entries.is_none());
+            assert!(document.projects.is_none());
+
+            let result = export_result(Path::new("out.json"), 42, &document);
+            assert_eq!(result.schema_version, "1.0");
+            assert_eq!(
+                (result.entry_count, result.draft_count, result.changed_count),
+                (0, 0, 0)
+            );
+            assert_eq!(result.activity_count, 2);
+            assert_eq!(
+                (result.day_count, result.session_count, result.bytes),
+                (1, 1, 42)
+            );
+        }
+
+        #[test]
+        fn with_entries_the_file_is_schema_1_1_and_the_result_counts_them() {
+            let store = store_with_entries();
+            let days = day();
+            let document = build_document(&store, &days, &Utc, &options(), true).unwrap();
+            assert_eq!(document.schema_version, v1::SCHEMA_VERSION_1_1);
+
+            // The 1.0 part is what the export without entries writes.
+            let without = build_document(&store, &days, &Utc, &options(), false).unwrap();
+            assert_eq!(
+                document.summary.session_count,
+                without.summary.session_count
+            );
+            assert_eq!(document.sessions, without.sessions);
+
+            let projects: Vec<_> = document
+                .projects
+                .iter()
+                .flatten()
+                .map(|p| p.name.as_str())
+                .collect();
+            assert_eq!(projects, ["Worklog"]);
+
+            let result = export_result(Path::new("out.json"), 7, &document);
+            assert_eq!(result.schema_version, "1.1");
+            assert_eq!(result.entry_count, 2);
+            assert_eq!(result.draft_count, 1);
+            assert_eq!(result.changed_count, 0);
+            assert_eq!(result.activity_count, 2);
+        }
+
+        #[test]
+        fn entry_input_moves_every_snapshot_field() {
+            let store = store_with_entries();
+            let days = day();
+            let snapshot = store.entries_snapshot(days.windows()).unwrap();
+            let expected = snapshot.clone();
+            let (records, policy, input) = entry_input(snapshot);
+            assert_eq!(records, expected.records);
+            assert_eq!(policy, expected.policy);
+            assert_eq!(input.allocations, expected.allocations);
+            assert_eq!(input.allocations.len(), 3);
+            assert_eq!(input.changes, expected.changes);
+            assert_eq!(input.evidence_kinds, expected.evidence_kinds);
+            let projects: Vec<_> = input
+                .projects
+                .iter()
+                .map(|p| (p.id, p.name.as_str(), p.archived))
+                .collect();
+            let want: Vec<_> = expected
+                .projects
+                .iter()
+                .map(|p| (p.id, p.name.as_str(), p.archived))
+                .collect();
+            assert_eq!(projects, want);
+            assert_eq!(projects.len(), 2);
         }
     }
 

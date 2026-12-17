@@ -1,0 +1,22 @@
+[package]
+name = "worklog-http"
+description = "Read-only HTTPS client for provider connectors: ureq 3.6.0 with Windows certificate verification (ADR-0009, ADR-0015)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+# Pinned exactly (ADR-0009): upgrading it is a deliberate change that reruns the TLS
+# checks. `platform-verifier` checks certificates against the Windows certificate store.
+# `win-system-proxy` is deliberately off: it ignores the bypass list (ADR-0009).
+ureq = { version = "=3.6.0", features = ["platform-verifier"] }
+worklog-credentials.workspace = true
+zeroize.workspace = true
+
+[lints]
+workspace = true

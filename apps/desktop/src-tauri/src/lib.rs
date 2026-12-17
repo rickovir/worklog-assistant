@@ -4,9 +4,16 @@
 //! tracker thread in the stopped state. Tracking starts only from the `start_tracking`
 //! command. On exit, a running session is finished as `interrupted`.
 
+mod categories;
 mod commands;
 mod error;
+mod git;
+mod github;
+mod gitlab;
+mod projects;
+mod review;
 mod state;
+mod window_context;
 
 use std::sync::{Arc, Mutex};
 
@@ -48,6 +55,65 @@ pub fn run() {
             commands::add_privacy_rule,
             commands::set_privacy_rule_enabled,
             commands::delete_privacy_rule,
+            git::get_git_overview,
+            git::choose_git_folder,
+            git::add_git_scan_root,
+            git::remove_git_scan_root,
+            git::add_git_repository,
+            git::remove_git_repository,
+            git::exclude_git_repository,
+            git::forget_git_repository,
+            git::add_git_identity,
+            git::add_github_noreply_identity,
+            git::set_git_identity_enabled,
+            git::remove_git_identity,
+            git::sync_git_now,
+            github::get_github_overview,
+            github::add_github_connection,
+            github::replace_github_token,
+            github::remove_github_connection,
+            github::list_github_repositories,
+            github::set_github_repository_selected,
+            github::check_github_access,
+            github::sync_github_now,
+            gitlab::get_gitlab_overview,
+            gitlab::add_gitlab_connection,
+            gitlab::replace_gitlab_token,
+            gitlab::remove_gitlab_connection,
+            gitlab::list_gitlab_projects,
+            gitlab::set_gitlab_project_selected,
+            gitlab::check_gitlab_access,
+            gitlab::sync_gitlab_now,
+            projects::get_project_overview,
+            projects::create_project,
+            projects::update_project,
+            projects::set_project_archived,
+            projects::delete_project,
+            projects::assign_project_repository,
+            projects::unassign_project_repository,
+            projects::add_project_alias,
+            projects::remove_project_alias,
+            window_context::get_window_context,
+            window_context::set_activity_project,
+            categories::get_category_rules,
+            categories::add_category_rule,
+            categories::set_category_rule_enabled,
+            categories::set_category_rule_category,
+            categories::remove_category_rule,
+            categories::add_starter_category_rules,
+            review::get_day_review,
+            review::accept_suggestion,
+            review::reject_suggestion,
+            review::delete_allocation,
+            review::edit_allocation,
+            review::split_allocation,
+            review::merge_allocations,
+            review::approve_allocations,
+            review::reopen_allocation,
+            review::reject_allocation,
+            review::allocation_history,
+            review::allocate_time,
+            review::add_unobserved_time,
         ])
         .build(tauri::generate_context!())
         .expect("tauri application failed to build");
@@ -92,6 +158,9 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         config,
         db_path,
         recovered: Mutex::new(recovered),
+        git_sync: Arc::new(Mutex::new(())),
+        github_sync: Arc::new(Mutex::new(())),
+        gitlab_sync: Arc::new(Mutex::new(())),
     });
     Ok(())
 }

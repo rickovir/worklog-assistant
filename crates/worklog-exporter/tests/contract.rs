@@ -4,8 +4,13 @@
 //! example. Regenerate it deliberately with `UPDATE_GOLDEN=1 cargo test -p
 //! worklog-exporter --test contract`, and bump `SCHEMA_VERSION` when the change is not
 //! purely additive.
+//!
+//! `docs/schema/activity-export-v1.1.example.json` is the same day with your approved
+//! entries (schema 1.1, ADR-0019). The 1.0 file is frozen: a change that alters it is a
+//! change to 1.0, not to 1.1.
 #![expect(clippy::unwrap_used, reason = "tests")]
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use chrono::{DateTime, FixedOffset, TimeDelta, Utc};
@@ -15,7 +20,15 @@ use worklog_core::{
     MatchKind, PrivacyAction, PrivacyPolicy, PrivacyRule, SessionId, SessionStatus,
     TitleCaptureMode, TitleState, TrackingSession,
 };
-use worklog_exporter::{DateRange, ExportOptions, build_export, to_json, v1, write_export};
+use worklog_correlation::{
+    ActivityCategory, Allocation, AllocationBasis, AllocationId, AllocationOrigin,
+    AllocationStatus, RowRef, Slice, UnobservedRange,
+};
+use worklog_evidence::{EvidenceKind, EvidenceUid, ProjectId};
+use worklog_exporter::{
+    DateRange, EntryInput, ExportDays, ExportOptions, ProjectInfo, build_export,
+    build_export_with_entries, to_json, v1, write_export,
+};
 
 fn utc(s: &str) -> DateTime<Utc> {
     s.parse().unwrap()
@@ -51,10 +64,13 @@ fn idle(start: &str, end: &str, reason: IdleReason) -> IdlePeriod {
     }
 }
 
-/// The example from the Phase 3 proposal: one day at UTC+07:00 with one session.
-fn example() -> v1::ExportDocument {
-    let tz = FixedOffset::east_opt(7 * 3600).unwrap();
-    let records = DayRecords {
+fn tz() -> FixedOffset {
+    FixedOffset::east_opt(7 * 3600).unwrap()
+}
+
+/// The records of the Phase 3 proposal's example: one day at UTC+07:00 with one session.
+fn example_records() -> DayRecords {
+    DayRecords {
         sessions: vec![TrackingSession {
             id: SessionId(7),
             started_at: utc("2026-12-07T02:00:00Z"),
@@ -102,8 +118,11 @@ fn example() -> v1::ExportDocument {
                 IdleReason::Inactivity,
             ),
         ],
-    };
-    let policy = PrivacyPolicy {
+    }
+}
+
+fn example_policy() -> PrivacyPolicy {
+    PrivacyPolicy {
         title_mode: TitleCaptureMode::Full,
         rules: vec![
             PrivacyRule::new(MatchKind::ProcessName, "KeePass", PrivacyAction::Exclude).unwrap(),
@@ -114,21 +133,32 @@ fn example() -> v1::ExportDocument {
             )
             .unwrap(),
         ],
-    };
-    let days = DateRange::single("2026-12-07".parse().unwrap())
-        .resolve(&tz)
-        .unwrap();
+    }
+}
+
+fn example_days() -> ExportDays {
+    DateRange::single("2026-12-07".parse().unwrap())
+        .resolve(&tz())
+        .unwrap()
+}
+
+fn example_options() -> ExportOptions {
+    ExportOptions {
+        time_zone_name: Some("Asia/Bangkok".into()),
+        gap_threshold: TimeDelta::seconds(10),
+        generated_at: utc("2026-12-07T12:05:31.204Z"),
+        generator_version: "0.1.0".into(),
+    }
+}
+
+/// The example from the Phase 3 proposal: one day at UTC+07:00 with one session.
+fn example() -> v1::ExportDocument {
     build_export(
-        &days,
-        &tz,
-        &records,
-        &policy,
-        &ExportOptions {
-            time_zone_name: Some("Asia/Bangkok".into()),
-            gap_threshold: TimeDelta::seconds(10),
-            generated_at: utc("2026-12-07T12:05:31.204Z"),
-            generator_version: "0.1.0".into(),
-        },
+        &example_days(),
+        &tz(),
+        &example_records(),
+        &example_policy(),
+        &example_options(),
     )
 }
 
@@ -266,4 +296,249 @@ fn excluded_identities_never_appear() {
     assert_eq!(excluded.kind, v1::AppKind::Excluded);
     assert_eq!(excluded.key, "excluded");
     assert_eq!(excluded.process_name, None);
+}
+
+// ----- schema 1.1: your approved entries (ADR-0019) ------------------------------------
+
+const COMMIT_A: &str = "git:commit:0123456789abcdef0123456789abcdef01234567";
+const COMMIT_B: &str = "git:commit:fedcba9876543210fedcba9876543210fedcba98";
+
+fn uid(text: &str) -> EvidenceUid {
+    serde_json::from_value(Value::String(text.into())).unwrap()
+}
+
+/// The example's records with distinct row ids (1.0 does not export row ids).
+fn numbered_records() -> DayRecords {
+    let mut records = example_records();
+    for (id, a) in (1..).zip(records.activities.iter_mut()) {
+        a.id = ActivityId(id);
+    }
+    for (id, i) in (1..).zip(records.idle_periods.iter_mut()) {
+        i.id = IdlePeriodId(id);
+    }
+    records
+}
+
+fn decision(id: i64, status: AllocationStatus, origin: AllocationOrigin) -> Allocation {
+    Allocation {
+        id: AllocationId(id),
+        local_date: "2026-12-07".parse().unwrap(),
+        time_zone: "Asia/Bangkok".into(),
+        utc_offset_minutes: 420,
+        project: None,
+        category: None,
+        note: None,
+        status,
+        origin,
+        suggestion_id: None,
+        slices: Vec::new(),
+        unobserved: None,
+        evidence: Vec::new(),
+        basis: AllocationBasis::default(),
+        engine_version: 1,
+        created_at: utc("2026-12-07T11:50:00Z"),
+        updated_at: utc("2026-12-07T11:50:00Z"),
+        approved_at: None,
+    }
+}
+
+fn slice(source: RowRef, start: &str, end: &str) -> Slice {
+    Slice {
+        source,
+        start: utc(start),
+        end: utc(end),
+    }
+}
+
+/// The entries of the Stage 10 proposal's example: an approved observed entry (the
+/// Code.exe activity and the locked idle period, backed by two commits), an approved
+/// entry of time added but not observed, one draft and one rejected entry, and a project
+/// no exported entry uses.
+fn example_entries() -> EntryInput {
+    let suggestion_id = "5".repeat(64);
+    let observed = Allocation {
+        project: Some(ProjectId(3)),
+        category: Some(ActivityCategory::Development),
+        note: Some("Export contract tests".into()),
+        suggestion_id: Some(suggestion_id.clone()),
+        slices: vec![
+            slice(
+                RowRef::Activity(ActivityId(1)),
+                "2026-12-07T02:00:00Z",
+                "2026-12-07T02:25:00Z",
+            ),
+            slice(
+                RowRef::Idle(IdlePeriodId(1)),
+                "2026-12-07T02:31:00Z",
+                "2026-12-07T02:36:00Z",
+            ),
+        ],
+        evidence: vec![uid(COMMIT_A), uid(COMMIT_B)],
+        approved_at: Some(utc("2026-12-07T12:01:10Z")),
+        updated_at: utc("2026-12-07T12:01:10Z"),
+        ..decision(41, AllocationStatus::Approved, AllocationOrigin::Suggestion)
+    };
+    let draft = Allocation {
+        project: Some(ProjectId(3)),
+        slices: vec![slice(
+            RowRef::Activity(ActivityId(3)),
+            "2026-12-07T02:36:00Z",
+            "2026-12-07T02:44:00Z",
+        )],
+        ..decision(42, AllocationStatus::Draft, AllocationOrigin::Manual)
+    };
+    let rejected = Allocation {
+        project: Some(ProjectId(5)),
+        suggestion_id: Some(suggestion_id),
+        slices: vec![slice(
+            RowRef::Activity(ActivityId(4)),
+            "2026-12-07T02:55:00Z",
+            "2026-12-07T03:00:00Z",
+        )],
+        ..decision(43, AllocationStatus::Rejected, AllocationOrigin::Suggestion)
+    };
+    let unobserved = Allocation {
+        category: Some(ActivityCategory::MeetingDiscussion),
+        unobserved: Some(UnobservedRange {
+            start: utc("2026-12-07T05:00:00Z"),
+            end: utc("2026-12-07T05:30:00Z"),
+        }),
+        approved_at: Some(utc("2026-12-07T12:02:00Z")),
+        updated_at: utc("2026-12-07T12:02:00Z"),
+        ..decision(
+            44,
+            AllocationStatus::Approved,
+            AllocationOrigin::UnobservedManual,
+        )
+    };
+    let allocations = vec![observed, draft, rejected, unobserved];
+    EntryInput {
+        changes: allocations.iter().map(|a| (a.id, Vec::new())).collect(),
+        allocations,
+        evidence_kinds: HashMap::from([
+            (uid(COMMIT_A), EvidenceKind::Commit),
+            (uid(COMMIT_B), EvidenceKind::Commit),
+        ]),
+        projects: vec![
+            ProjectInfo {
+                id: ProjectId(3),
+                name: "Worklog Assistant".into(),
+                archived: false,
+            },
+            ProjectInfo {
+                id: ProjectId(5),
+                name: "Unused Project".into(),
+                archived: true,
+            },
+        ],
+    }
+}
+
+/// The example day with the proposal's entries (schema 1.1).
+fn example_1_1() -> v1::ExportDocument {
+    build_export_with_entries(
+        &example_days(),
+        &tz(),
+        &numbered_records(),
+        &example_policy(),
+        &example_options(),
+        &example_entries(),
+    )
+}
+
+fn golden_1_1_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/schema/activity-export-v1.1.example.json")
+}
+
+#[test]
+fn golden_file_1_1_matches() {
+    let actual = String::from_utf8(to_json(&example_1_1()).unwrap()).unwrap();
+    let path = golden_1_1_path();
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        std::fs::write(&path, &actual).unwrap();
+    }
+    let expected = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert_eq!(
+        actual, expected,
+        "the 1.1 export format changed; see the module docs before updating the golden file"
+    );
+}
+
+#[test]
+fn the_1_1_example_keeps_every_1_0_field() {
+    let mut with = serde_json::to_value(example_1_1()).unwrap();
+    let without = serde_json::to_value(example()).unwrap();
+    assert_eq!(with["schemaVersion"], "1.1");
+    // Removing the 1.1 additions gives the 1.0 example back.
+    let doc = with.as_object_mut().unwrap();
+    doc.insert("schemaVersion".into(), "1.0".into());
+    doc.remove("projects").unwrap();
+    doc["summary"].as_object_mut().unwrap().remove("entries");
+    for day in doc["days"].as_array_mut().unwrap() {
+        day.as_object_mut().unwrap().remove("entries").unwrap();
+    }
+    assert_eq!(with, without);
+}
+
+#[test]
+fn the_1_1_example_shows_what_the_proposal_shows() {
+    let doc = example_1_1();
+    let projects: Vec<_> = doc
+        .projects
+        .as_ref()
+        .unwrap()
+        .iter()
+        .map(|p| p.id)
+        .collect();
+    assert_eq!(projects, [3], "only projects an exported entry uses");
+    let day = doc.days[0].entries.as_ref().unwrap();
+    let ids: Vec<_> = day.approved.iter().map(|e| e.id).collect();
+    assert_eq!(ids, [41, 44], "approved only, in start order");
+    assert_eq!(day.summary.approved_count, 2);
+    assert_eq!(day.summary.draft_count, 1);
+    assert_eq!(day.summary.changed_count, 0);
+    assert_eq!(Some(&day.summary), doc.summary.entries.as_ref());
+    for entry in &day.approved {
+        let total: i64 = entry.ranges.iter().map(|r| r.duration_ms).sum();
+        assert_eq!(
+            entry.observed_active_ms + entry.observed_idle_ms + entry.unobserved_ms,
+            total
+        );
+        assert_eq!(
+            entry.unobserved_ms > 0,
+            entry.kind == v1::EntryKind::Unobserved
+        );
+    }
+    // Unobserved time is never part of the observed totals.
+    assert_eq!(doc.summary.tracked_ms, example().summary.tracked_ms);
+}
+
+#[test]
+fn the_1_1_example_has_no_uids_and_uses_the_common_formats() {
+    let text = String::from_utf8(to_json(&example_1_1()).unwrap()).unwrap();
+    for leaked in [
+        COMMIT_A,
+        "0123456789abcdef",
+        "fedcba98",
+        "5555555555",
+        "Unused Project",
+    ] {
+        assert!(!text.contains(leaked), "{leaked} leaked");
+    }
+    let json: Value = serde_json::from_str(&text).unwrap();
+    let mut approved_at = 0;
+    walk(&json, &mut |key, value| {
+        if key.ends_with("Ms") {
+            assert!(value.is_i64(), "{key} = {value} is not an integer");
+        }
+        if key == "approvedAt" {
+            approved_at += 1;
+            let text = value.as_str().unwrap();
+            assert!(text.len() == 24 && text.ends_with('Z'), "{text}");
+        }
+    });
+    assert_eq!(approved_at, 2);
 }

@@ -1,6 +1,6 @@
 //! [`SqliteStore`]: one connection plus the repository operations on it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
@@ -12,7 +12,7 @@ use worklog_core::{
 
 use crate::connection::{self, OpenMode, StoreOptions, map_err, write};
 use crate::convert::{from_millis, parse_text, to_millis, to_pid};
-use crate::migrations;
+use crate::{backup, migrations};
 
 const TITLE_MODE_KEY: &str = "title_mode";
 
@@ -21,7 +21,8 @@ const TITLE_MODE_KEY: &str = "title_mode";
 #[derive(Debug)]
 pub struct SqliteStore {
     pub(crate) conn: Connection,
-    options: StoreOptions,
+    pub(crate) options: StoreOptions,
+    pre_migration_backup: Option<PathBuf>,
 }
 
 impl SqliteStore {
@@ -30,17 +31,51 @@ impl SqliteStore {
     /// [`OpenMode::ReadWriteMigrate`] creates the file if needed and applies pending
     /// migrations; [`OpenMode::ReadOnly`] requires the current schema version.
     ///
+    /// Before an existing database is upgraded, a verified backup is written next to it
+    /// (`<name>.pre-v<N>.bak`, see ADR-0010). If the backup cannot be created and
+    /// verified, nothing is migrated and an error is returned.
+    ///
     /// # Errors
     ///
     /// [`StoreError::SchemaVersion`] on an unknown schema, [`StoreError::Busy`] if the
-    /// database stays locked, or [`StoreError::Backend`] for other SQLite failures.
+    /// database stays locked, or [`StoreError::Backend`] for other SQLite failures,
+    /// including a backup that failed verification.
     pub fn open(path: &Path, mode: OpenMode, options: StoreOptions) -> Result<Self, StoreError> {
+        Self::open_with_backup_fault(path, mode, options, &backup::no_fault)
+    }
+
+    /// [`Self::open`] with a hook run on the backup after it is written and before it is
+    /// verified. Production passes [`backup::no_fault`]; tests inject a damaged backup.
+    pub(crate) fn open_with_backup_fault(
+        path: &Path,
+        mode: OpenMode,
+        options: StoreOptions,
+        fault: backup::BackupFault<'_>,
+    ) -> Result<Self, StoreError> {
         let mut conn = connection::open(path, mode, options)?;
-        match mode {
-            OpenMode::ReadWriteMigrate => migrations::migrate(&mut conn, options)?,
-            OpenMode::ReadOnly => migrations::verify(&conn)?,
-        }
-        Ok(Self { conn, options })
+        let pre_migration_backup = match mode {
+            OpenMode::ReadWriteMigrate => {
+                let backup =
+                    backup::backup_before_upgrade(&conn, path, migrations::SCHEMA_VERSION, fault)?;
+                migrations::migrate(&mut conn, options)?;
+                backup
+            }
+            OpenMode::ReadOnly => {
+                migrations::verify(&conn)?;
+                None
+            }
+        };
+        Ok(Self {
+            conn,
+            options,
+            pre_migration_backup,
+        })
+    }
+
+    /// The verified backup written before this open upgraded the schema, if it did.
+    #[must_use]
+    pub fn pre_migration_backup(&self) -> Option<&Path> {
+        self.pre_migration_backup.as_deref()
     }
 
     /// Opens a migrated private in-memory database (tests and tools).
@@ -52,7 +87,11 @@ impl SqliteStore {
         let options = StoreOptions::default();
         let mut conn = connection::open_in_memory(options)?;
         migrations::migrate(&mut conn, options)?;
-        Ok(Self { conn, options })
+        Ok(Self {
+            conn,
+            options,
+            pre_migration_backup: None,
+        })
     }
 
     // ----- sessions -------------------------------------------------------------------
@@ -221,36 +260,7 @@ impl SqliteStore {
     // ----- privacy --------------------------------------------------------------------
 
     pub(crate) fn load_privacy_policy(&self) -> Result<PrivacyPolicy, StoreError> {
-        let title_mode = self
-            .conn
-            .query_row(
-                "SELECT value FROM settings WHERE key = ?1",
-                [TITLE_MODE_KEY],
-                |row| parse_text::<TitleCaptureMode>(&row.get::<_, String>(0)?),
-            )
-            .optional()
-            .map_err(map_err)?
-            .unwrap_or_default();
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT id, match_kind, pattern, action, enabled FROM privacy_rules ORDER BY id",
-            )
-            .map_err(map_err)?;
-        let rules = stmt
-            .query_map([], |row| {
-                Ok(PrivacyRule {
-                    id: Some(PrivacyRuleId(row.get(0)?)),
-                    match_kind: parse_text(&row.get::<_, String>(1)?)?,
-                    pattern: row.get(2)?,
-                    action: parse_text(&row.get::<_, String>(3)?)?,
-                    enabled: row.get(4)?,
-                })
-            })
-            .map_err(map_err)?
-            .collect::<Result<_, _>>()
-            .map_err(map_err)?;
-        Ok(PrivacyPolicy { title_mode, rules })
+        privacy_policy_in(&self.conn)
     }
 
     /// Stores a new privacy rule and returns it with its id.
@@ -529,6 +539,37 @@ fn expect_one(changed: usize, entity: &'static str, id: i64) -> Result<(), Store
     } else {
         Err(StoreError::NotFound { entity, id })
     }
+}
+
+/// The privacy policy as stored: title mode and rules. Reads on `conn` (a store's
+/// connection or a transaction of it), so it can be part of a larger read.
+pub(crate) fn privacy_policy_in(conn: &Connection) -> Result<PrivacyPolicy, StoreError> {
+    let title_mode = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [TITLE_MODE_KEY],
+            |row| parse_text::<TitleCaptureMode>(&row.get::<_, String>(0)?),
+        )
+        .optional()
+        .map_err(map_err)?
+        .unwrap_or_default();
+    let mut stmt = conn
+        .prepare("SELECT id, match_kind, pattern, action, enabled FROM privacy_rules ORDER BY id")
+        .map_err(map_err)?;
+    let rules = stmt
+        .query_map([], |row| {
+            Ok(PrivacyRule {
+                id: Some(PrivacyRuleId(row.get(0)?)),
+                match_kind: parse_text(&row.get::<_, String>(1)?)?,
+                pattern: row.get(2)?,
+                action: parse_text(&row.get::<_, String>(3)?)?,
+                enabled: row.get(4)?,
+            })
+        })
+        .map_err(map_err)?
+        .collect::<Result<_, _>>()
+        .map_err(map_err)?;
+    Ok(PrivacyPolicy { title_mode, rules })
 }
 
 #[cfg(test)]

@@ -7,12 +7,71 @@
 //! tracking session across all processes. See `docs/adr/0003-sqlite-concurrency.md`.
 #![forbid(unsafe_code)]
 
+mod allocations;
+mod backup;
+mod category_rules;
 mod connection;
+mod connections;
 mod convert;
+mod day_decisions;
+mod day_review;
+mod evidence;
+mod export_entries;
+mod git_collector;
 mod migrations;
+mod projects;
 mod reporting;
+mod source_repositories;
 mod store;
+mod window_context;
 
+#[cfg(test)]
+mod allocation_tests;
+#[cfg(test)]
+mod category_rule_tests;
+#[cfg(test)]
+mod connection_tests;
+#[cfg(test)]
+mod day_decision_tests;
+#[cfg(test)]
+mod day_review_tests;
+#[cfg(test)]
+mod evidence_tests;
+#[cfg(test)]
+mod export_entries_tests;
+#[cfg(test)]
+mod git_collector_tests;
+#[cfg(test)]
+mod migration_tests;
+#[cfg(test)]
+mod project_tests;
+#[cfg(test)]
+mod source_repository_tests;
+#[cfg(test)]
+mod window_context_tests;
+
+pub use allocations::{
+    AllocationEdit, AllocationError, AllocationEvent, AllocationSource, NewAllocation, Split,
+};
+pub use backup::BackupError;
+pub use category_rules::CategoryRuleStoreError;
 pub use connection::{OpenMode, StoreOptions};
-pub use migrations::SCHEMA_VERSION;
+pub use day_decisions::{EntryFields, ReviewDay};
+pub use day_review::DayReviewData;
+pub use evidence::{
+    EvidenceObservation, EvidenceSource, EvidenceSourceId, LocalCloneRowId, NewEvidenceSource,
+    PurgeSummary, RecordOutcome, RemoteRepositoryId, StoredEvidence, StoredLocalClone,
+    StoredRemoteRepository, SyncRun,
+};
+pub use export_entries::{EntriesSnapshot, EntryProject};
+pub use git_collector::{
+    ConfiguredPath, GitRepositoryState, GitRepositoryStatus, HeadState, StoredGitIdentity,
+};
+pub use migrations::{SCHEMA_VERSION, V1_TABLES};
+pub use projects::{
+    KnownClone, KnownRepository, MappingConflict, ProjectAliasId, ProjectDeletion, ProjectError,
+    ProjectEvidenceCounts, StoredProject, StoredProjectAlias,
+};
+pub use source_repositories::{SourceRepository, SourceRepositoryStatus};
 pub use store::SqliteStore;
+pub use window_context::ResolvedActivity;
