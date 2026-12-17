@@ -16,9 +16,9 @@ use worklog_correlation::{
     SuggestedProject, UnobservedRange,
 };
 use worklog_evidence::{
-    ChangeRequestAttributes, ChangeRequestState, EvidenceAttributes, EvidenceItem, EvidenceKind,
-    EvidenceRevision, EvidenceUid, HostedProvider, HostedRepository, RemoteRepository,
-    RepositoryRef, RevisionDraft,
+    Actor, ChangeRequestAttributes, ChangeRequestState, EvidenceAttributes, EvidenceItem,
+    EvidenceKind, EvidenceRevision, EvidenceUid, HostedProvider, HostedRepository,
+    RemoteRepository, RepositoryRef, ReviewCommentAttributes, RevisionDraft,
 };
 
 use crate::allocation_tests::{Fixture, Seg, fixture, now, t};
@@ -557,6 +557,7 @@ fn events_of_excluded_repositories_and_clones_are_never_returned() {
             provider: None,
             project: None,
         }],
+        change_requests: vec![],
     };
     assert_eq!(read(&f.store), expected);
 
@@ -570,6 +571,44 @@ fn events_of_excluded_repositories_and_clones_are_never_returned() {
     // An excluded clone without remotes hides its commits too.
     f.store.exclude_local_clone(local.id()).unwrap();
     assert_eq!(read(&f.store), DevelopmentActivity::default());
+}
+
+#[test]
+fn the_requests_your_comments_refer_to_are_returned_whoever_opened_them() {
+    let mut f = crate::evidence_tests::fixture();
+    let theirs = their_pull_request(1002);
+    record(&mut f, &theirs, at(12, 0));
+    let comment = EvidenceRevision::new(
+        EvidenceItem::github_review_comment(5001),
+        RevisionDraft {
+            occurred_at: at(11, 0),
+            repository: Some(RepositoryRef::Remote(key(UPSTREAM))),
+            url: None,
+            actor: Actor::Me,
+            attributes: EvidenceAttributes::ReviewComment(ReviewCommentAttributes {
+                change_request: theirs.item().uid().clone(),
+                review: None,
+                in_reply_to: None,
+                discussion: None,
+                path: None,
+                line: None,
+                updated_at: None,
+                body: None,
+            }),
+        },
+    )
+    .unwrap();
+    record(&mut f, &comment, at(12, 0));
+    let day = local_day_bounds(at(0, 0).date_naive(), &Utc).unwrap();
+    let activity = f
+        .store
+        .entries_snapshot_with_activity(&[day])
+        .unwrap()
+        .activity
+        .unwrap();
+    // Your comment is an event; their request is not, but it is there to be named.
+    assert_eq!(uids(&activity), [comment.item().uid()]);
+    assert_eq!(activity.change_requests, [theirs]);
 }
 
 // ----- timing ---------------------------------------------------------------------------

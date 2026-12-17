@@ -1529,16 +1529,7 @@ impl SqliteStore {
         &self,
         uid: &EvidenceUid,
     ) -> Result<Option<StoredEvidence>, StoreError> {
-        self.conn
-            .query_row(
-                &format!(
-                    "{STORED_SELECT} JOIN evidence_items i ON i.id = s.evidence_id WHERE i.uid = ?1"
-                ),
-                [uid.as_str()],
-                stored_from_row,
-            )
-            .optional()
-            .map_err(map_err)
+        current_evidence_in(&self.conn, uid)
     }
 
     /// Current evidence that occurred in `[start, end)`, oldest first.
@@ -1586,6 +1577,20 @@ impl SqliteStore {
         }
         Ok(sightings)
     }
+}
+
+/// [`SqliteStore::current_evidence`] on `conn`, without a transaction of its own.
+pub(crate) fn current_evidence_in(
+    conn: &Connection,
+    uid: &EvidenceUid,
+) -> Result<Option<StoredEvidence>, StoreError> {
+    conn.prepare_cached(&format!(
+        "{STORED_SELECT} JOIN evidence_items i ON i.id = s.evidence_id WHERE i.uid = ?1"
+    ))
+    .map_err(map_err)?
+    .query_row([uid.as_str()], stored_from_row)
+    .optional()
+    .map_err(map_err)
 }
 
 /// [`SqliteStore::current_evidence_between`] on `conn`, without a transaction of its own.

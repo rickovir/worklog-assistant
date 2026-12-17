@@ -17,13 +17,13 @@ use chrono::NaiveDate;
 use rusqlite::Connection;
 use worklog_core::{DayWindow, StoreError};
 use worklog_evidence::{
-    EvidenceKind, EvidenceRevision, EvidenceUid, HostedProvider, ProjectId, ProjectResolution,
-    RemoteRepositoryKey, RepositoryRef,
+    EvidenceAttributes, EvidenceKind, EvidenceRevision, EvidenceUid, HostedProvider, ProjectId,
+    ProjectResolution, RemoteRepositoryKey, RepositoryRef,
 };
 
 use crate::connection::map_err;
 use crate::convert::parse_text;
-use crate::evidence::{current_evidence_between_in, key_from_row};
+use crate::evidence::{current_evidence_between_in, current_evidence_in, key_from_row};
 use crate::projects::{clone_infos, repository_links};
 use crate::store::SqliteStore;
 
@@ -61,6 +61,11 @@ pub struct DevelopmentActivity {
     pub events: Vec<ActivityEvent>,
     /// Every repository an event uses, once each, ordered by identity.
     pub repositories: Vec<ActivityRepository>,
+    /// The current revision of each pull or merge request that a review, approval,
+    /// comment or review request among the events refers to, when stored, by uid. Its
+    /// author may be someone else (you reviewed their request): the exporter takes only
+    /// the request's number, title, state and branches from it.
+    pub change_requests: Vec<EvidenceRevision>,
 }
 
 /// What is stored about a remote repository that the read needs.
@@ -162,11 +167,42 @@ impl SqliteStore {
                 repository,
             })
             .collect();
+        let change_requests = change_requests_of(conn, &events)?;
         Ok(DevelopmentActivity {
             events,
             repositories,
+            change_requests,
         })
     }
+}
+
+/// The current revisions of the pull and merge requests the events refer to, by uid.
+fn change_requests_of(
+    conn: &Connection,
+    events: &[ActivityEvent],
+) -> Result<Vec<EvidenceRevision>, StoreError> {
+    let referred: BTreeSet<&EvidenceUid> = events
+        .iter()
+        .filter_map(|e| match e.revision.attributes() {
+            EvidenceAttributes::Review(a) => Some(&a.change_request),
+            EvidenceAttributes::Approval(a) => Some(&a.change_request),
+            EvidenceAttributes::ReviewComment(a) => Some(&a.change_request),
+            EvidenceAttributes::ReviewRequest(a) => Some(&a.change_request),
+            EvidenceAttributes::Commit(_) | EvidenceAttributes::ChangeRequest(_) => None,
+        })
+        .collect();
+    let mut out = Vec::with_capacity(referred.len());
+    for uid in referred {
+        if let Some(stored) = current_evidence_in(conn, uid)?
+            && matches!(
+                stored.revision.attributes(),
+                EvidenceAttributes::ChangeRequest(_)
+            )
+        {
+            out.push(stored.revision);
+        }
+    }
+    Ok(out)
 }
 
 /// Provider and exclusion of every stored remote repository.

@@ -8,6 +8,9 @@
 //! `docs/schema/activity-export-v1.1.example.json` is the same day with your approved
 //! entries (schema 1.1, ADR-0019). The 1.0 file is frozen: a change that alters it is a
 //! change to 1.0, not to 1.1.
+//!
+//! `docs/schema/activity-export-v1.2.example.json` adds your development activity
+//! (schema 1.2, Stage 12). The 1.0 and 1.1 files are frozen the same way.
 #![expect(clippy::unwrap_used, reason = "tests")]
 
 use std::collections::HashMap;
@@ -24,9 +27,17 @@ use worklog_correlation::{
     ActivityCategory, Allocation, AllocationBasis, AllocationId, AllocationOrigin,
     AllocationStatus, RowRef, Slice, UnobservedRange,
 };
-use worklog_evidence::{EvidenceKind, EvidenceUid, ProjectId};
+use worklog_evidence::{
+    Actor, ApprovalAttributes, ApprovalSource, Body, ChangeRequestAttributes, ChangeRequestState,
+    CommitAttributes, CommitFacts, CommitSha, Email, EmailIdentity, EvidenceAttributes,
+    EvidenceItem, EvidenceKind, EvidenceRevision, EvidenceUid, EvidenceUrl, FileChange,
+    GitLabApprovalKey, GitLabInstance, HostedProvider, IdentitySet, IdentitySource, LocalCloneId,
+    OtherPerson, ProjectId, RemoteRepositoryKey, RepositoryRef, RequestedReviewer,
+    ReviewCommentAttributes, RevisionDraft,
+};
 use worklog_exporter::{
-    DateRange, EntryInput, ExportDays, ExportOptions, ProjectInfo, build_export,
+    ActivityEventInput, ActivityInput, DateRange, EntryInput, ExportDays, ExportOptions,
+    ProjectInfo, RepositoryInput, build_export, build_export_with_activity,
     build_export_with_entries, to_json, v1, write_export,
 };
 
@@ -541,4 +552,494 @@ fn the_1_1_example_has_no_uids_and_uses_the_common_formats() {
         }
     });
     assert_eq!(approved_at, 2);
+}
+
+// ----- schema 1.2: your development activity (Stage 12) --------------------------------
+
+const GITLAB: &str = "https://scm.example.com";
+const TEAM_APP: &str = "https://scm.example.com/team/worklog-assistant";
+/// A clone without remotes: only its folder names it, and the folder is never written.
+const LOCAL_FOLDER: &str = r"C:\Users\me\secret-folder\scratch";
+const COMMIT_C: &str = "abcdef0123456789abcdef0123456789abcdef01";
+
+fn gitlab() -> GitLabInstance {
+    GitLabInstance::from_base_url(GITLAB).unwrap()
+}
+
+fn team_app() -> RepositoryRef {
+    RepositoryRef::Remote(RemoteRepositoryKey::from_remote_url(TEAM_APP).unwrap())
+}
+
+fn local_only() -> RepositoryRef {
+    RepositoryRef::LocalOnly(LocalCloneId::from_worktree_path(LOCAL_FOLDER).unwrap())
+}
+
+fn body(text: &str) -> Option<Body> {
+    Some(Body::try_from(text.to_owned()).unwrap())
+}
+
+fn colleague() -> Actor {
+    Actor::Other(OtherPerson::new(Some("colleague-login"), Some(99)).unwrap())
+}
+
+/// A commit of yours with a body and two changed files (one binary).
+fn commit(sha: &str, at: &str, subject: &str) -> EvidenceRevision {
+    let identities = IdentitySet::new(vec![EmailIdentity {
+        email: Email::parse("me@example.com").unwrap(),
+        source: IdentitySource::GlobalGitConfig,
+        enabled: true,
+    }]);
+    let facts = CommitFacts {
+        author_email: "me@example.com".into(),
+        author_name: "Me Myself".into(),
+        committer_email: "maintainer@example.com".into(),
+        committer_name: "A Maintainer".into(),
+        parents: vec![],
+        authored_at: utc(at),
+        committed_at: utc(at),
+        subject: subject.into(),
+        body: body("commit body that stays private"),
+        files: vec![
+            FileChange {
+                path: "crates/secret-path/src/lib.rs".into(),
+                lines_added: Some(40),
+                lines_removed: Some(2),
+            },
+            FileChange {
+                path: "assets/logo.png".into(),
+                lines_added: None,
+                lines_removed: None,
+            },
+        ],
+    };
+    EvidenceRevision::new(
+        EvidenceItem::commit(&CommitSha::parse(sha).unwrap()),
+        RevisionDraft {
+            occurred_at: utc(at),
+            repository: None,
+            url: None,
+            actor: Actor::Me,
+            attributes: EvidenceAttributes::Commit(
+                CommitAttributes::from_facts(&identities, facts).unwrap(),
+            ),
+        },
+    )
+    .unwrap()
+}
+
+fn merge_request(id: u64, number: u64, title: &str, actor: Actor) -> EvidenceRevision {
+    let mine = actor == Actor::Me;
+    EvidenceRevision::new(
+        EvidenceItem::gitlab_merge_request(&gitlab(), id),
+        RevisionDraft {
+            occurred_at: utc("2026-12-07T02:40:00Z"),
+            repository: Some(team_app()),
+            url: Some(
+                EvidenceUrl::parse(&format!("{TEAM_APP}/-/merge_requests/{number}")).unwrap(),
+            ),
+            actor,
+            attributes: EvidenceAttributes::ChangeRequest(ChangeRequestAttributes {
+                number,
+                title: title.into(),
+                state: if mine {
+                    ChangeRequestState::Merged
+                } else {
+                    ChangeRequestState::Open
+                },
+                draft: false,
+                created_at: utc("2026-12-07T02:40:00Z"),
+                updated_at: utc("2026-12-07T09:00:00Z"),
+                closed_at: None,
+                merged_at: None,
+                source_repository: None,
+                source_branch: if mine {
+                    "feature/PROJ-881-export".into()
+                } else {
+                    "ci-cache".into()
+                },
+                target_branch: "main".into(),
+                requested_reviewers: vec![RequestedReviewer(colleague())],
+                commits: vec![],
+                commits_truncated: false,
+                body: if mine {
+                    body("merge request description that stays private")
+                } else {
+                    None
+                },
+            }),
+        },
+    )
+    .unwrap()
+}
+
+/// Your events of the example day: two commits backing entry 41, the merge request
+/// they belong to, an approval of a colleague's merge request, your comment on your
+/// own request, and a commit in a clone without remotes.
+fn example_activity() -> ActivityInput {
+    let mine = merge_request(
+        11,
+        142,
+        "PROJ-881 Fix export of approved entries",
+        Actor::Me,
+    );
+    let theirs = merge_request(12, 143, "Update CI cache", colleague());
+    let approval = EvidenceRevision::new(
+        EvidenceItem::gitlab_approval(&gitlab(), 12, 42, GitLabApprovalKey::Note(502)),
+        RevisionDraft {
+            occurred_at: utc("2026-12-07T06:00:00Z"),
+            repository: Some(team_app()),
+            url: None,
+            actor: Actor::Me,
+            attributes: EvidenceAttributes::Approval(ApprovalAttributes {
+                change_request: theirs.item().uid().clone(),
+                source: ApprovalSource::SystemNote { note_id: 502 },
+            }),
+        },
+    )
+    .unwrap();
+    let comment = EvidenceRevision::new(
+        EvidenceItem::gitlab_note(&gitlab(), 501),
+        RevisionDraft {
+            occurred_at: utc("2026-12-07T06:30:00Z"),
+            repository: Some(team_app()),
+            url: Some(
+                EvidenceUrl::parse(&format!("{TEAM_APP}/-/merge_requests/142#note_501")).unwrap(),
+            ),
+            actor: Actor::Me,
+            attributes: EvidenceAttributes::ReviewComment(ReviewCommentAttributes {
+                change_request: mine.item().uid().clone(),
+                review: None,
+                in_reply_to: None,
+                discussion: Some("6a9c1750b37d513a43987b574953fceb50b03ce7".into()),
+                path: Some("crates/secret-path/src/comment.rs".into()),
+                line: Some(12),
+                updated_at: None,
+                body: body("comment body that stays private"),
+            }),
+        },
+    )
+    .unwrap();
+    let event = |revision: EvidenceRevision, repository: RepositoryRef| ActivityEventInput {
+        date: "2026-12-07".parse().unwrap(),
+        revision,
+        project: Some(ProjectId(3)),
+        repository: Some(repository),
+    };
+    ActivityInput {
+        events: vec![
+            event(
+                commit(
+                    &COMMIT_A["git:commit:".len()..],
+                    "2026-12-07T02:10:00Z",
+                    "Add export contract tests",
+                ),
+                team_app(),
+            ),
+            event(
+                commit(
+                    &COMMIT_B["git:commit:".len()..],
+                    "2026-12-07T02:20:00Z",
+                    "PROJ-881 Write the 1.1 golden file",
+                ),
+                team_app(),
+            ),
+            event(mine, team_app()),
+            event(approval, team_app()),
+            event(comment, team_app()),
+            ActivityEventInput {
+                project: None,
+                ..event(
+                    commit(COMMIT_C, "2026-12-07T08:00:00Z", "Try a scratch idea"),
+                    local_only(),
+                )
+            },
+        ],
+        repositories: vec![
+            RepositoryInput {
+                repository: team_app(),
+                provider: Some(HostedProvider::GitLab),
+                project: Some(ProjectId(3)),
+            },
+            RepositoryInput {
+                repository: local_only(),
+                provider: None,
+                project: None,
+            },
+        ],
+        change_requests: vec![theirs],
+    }
+}
+
+/// The example day with the proposal's entries and your activity (schema 1.2).
+fn example_1_2() -> v1::ExportDocument {
+    build_export_with_activity(
+        &example_days(),
+        &tz(),
+        &numbered_records(),
+        &example_policy(),
+        &example_options(),
+        &example_entries(),
+        &example_activity(),
+    )
+}
+
+fn golden_1_2_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/schema/activity-export-v1.2.example.json")
+}
+
+#[test]
+fn golden_file_1_2_matches() {
+    let actual = String::from_utf8(to_json(&example_1_2()).unwrap()).unwrap();
+    let path = golden_1_2_path();
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        std::fs::write(&path, &actual).unwrap();
+    }
+    let expected = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert_eq!(
+        actual, expected,
+        "the 1.2 export format changed; see the module docs before updating the golden file"
+    );
+}
+
+#[test]
+fn the_1_2_example_keeps_every_1_1_field() {
+    let mut with = serde_json::to_value(example_1_2()).unwrap();
+    let without = serde_json::to_value(example_1_1()).unwrap();
+    assert_eq!(with["schemaVersion"], "1.2");
+    assert_eq!(with["privacy"]["developmentActivity"], "details");
+    // Removing the 1.2 additions gives the 1.1 example back (its projects are the same
+    // here: every event is on project 3 or none).
+    let doc = with.as_object_mut().unwrap();
+    doc.insert("schemaVersion".into(), "1.1".into());
+    doc["privacy"]
+        .as_object_mut()
+        .unwrap()
+        .remove("developmentActivity")
+        .unwrap();
+    doc.remove("repositories").unwrap();
+    for day in doc["days"].as_array_mut().unwrap() {
+        let day = day.as_object_mut().unwrap();
+        day.remove("activity").unwrap();
+        for entry in day["entries"]["approved"].as_array_mut().unwrap() {
+            entry
+                .as_object_mut()
+                .unwrap()
+                .remove("activityIds")
+                .unwrap();
+        }
+    }
+    assert_eq!(with, without);
+}
+
+#[test]
+fn the_1_2_example_shows_what_the_proposal_shows() {
+    let doc = example_1_2();
+    let repositories = doc.repositories.as_ref().unwrap();
+    assert_eq!(
+        repositories,
+        &[
+            v1::Repository {
+                id: "r1".into(),
+                provider: Some(v1::RepositoryProvider::Gitlab),
+                path: Some("team/worklog-assistant".into()),
+                project_id: Some(3),
+            },
+            v1::Repository {
+                id: "r2".into(),
+                provider: None,
+                path: None,
+                project_id: None,
+            },
+        ]
+    );
+    let activity = doc.days[0].activity.as_ref().unwrap();
+    let summary: Vec<_> = activity
+        .iter()
+        .map(|e| {
+            (
+                e.id.as_str(),
+                e.kind.as_str(),
+                e.action,
+                e.number,
+                e.entry_ids.as_slice(),
+            )
+        })
+        .collect();
+    use v1::ActivityAction as A;
+    assert_eq!(
+        summary,
+        [
+            ("e1", "commit", A::Committed, None, &[41][..]),
+            ("e2", "commit", A::Committed, None, &[41][..]),
+            ("e3", "merge_request", A::Opened, Some(142), &[][..]),
+            ("e4", "approval", A::Approved, Some(143), &[][..]),
+            ("e5", "review_comment", A::Commented, Some(142), &[][..]),
+            ("e6", "commit", A::Committed, None, &[][..]),
+        ]
+    );
+    let first = &activity[0];
+    assert_eq!(first.short_sha.as_deref(), Some("0123456"));
+    assert_eq!(first.title.as_deref(), Some("Add export contract tests"));
+    assert_eq!(
+        (first.lines_added, first.lines_removed),
+        (Some(40), Some(2))
+    );
+    assert_eq!(first.repository_id.as_deref(), Some("r1"));
+    // An approval of someone else's request names the request, not the person.
+    let approval = &activity[3];
+    assert_eq!(approval.title.as_deref(), Some("Update CI cache"));
+    assert_eq!(approval.state.as_deref(), Some("open"));
+    assert_eq!(approval.source_branch.as_deref(), Some("ci-cache"));
+    assert_eq!(approval.short_sha, None);
+    assert_eq!(activity[5].repository_id.as_deref(), Some("r2"));
+    // The entry points back at its events; the unobserved entry has none.
+    let approved = &doc.days[0].entries.as_ref().unwrap().approved;
+    assert_eq!(
+        approved[0].activity_ids.as_deref(),
+        Some(&["e1".to_owned(), "e2".to_owned()][..])
+    );
+    assert_eq!(approved[1].activity_ids.as_deref(), Some(&[][..]));
+    // Counts are exactly as in 1.1.
+    assert_eq!(
+        approved[0].evidence,
+        example_1_1().days[0].entries.as_ref().unwrap().approved[0].evidence
+    );
+}
+
+#[test]
+fn the_1_2_example_never_carries_hosts_urls_bodies_paths_uids_or_other_people() {
+    let text = String::from_utf8(to_json(&example_1_2()).unwrap()).unwrap();
+    for leaked in [
+        // The GitLab host, also inside URLs and uids.
+        "scm.example.com",
+        "https://",
+        "merge_requests/",
+        "gitlab:",
+        "git:commit",
+        // Full SHAs (the 7-character prefix is allowed).
+        "0123456789abcdef0123456789abcdef01234567",
+        "01234567",
+        "fedcba98",
+        "abcdef01",
+        // Bodies and file paths.
+        "stays private",
+        "secret-path",
+        "logo.png",
+        "secret-folder",
+        // Other people and your own identity.
+        "colleague",
+        "Maintainer",
+        "maintainer@",
+        "me@example.com",
+        "Me Myself",
+        // GitLab discussion and note ids.
+        "6a9c1750",
+        "note_501",
+    ] {
+        assert!(!text.contains(leaked), "{leaked} leaked");
+    }
+    let json: Value = serde_json::from_str(&text).unwrap();
+    walk(&json, &mut |key, value| {
+        if key.ends_with("Ms") {
+            assert!(value.is_i64(), "{key} = {value} is not an integer");
+        }
+        if key == "occurredAt" {
+            let text = value.as_str().unwrap();
+            assert!(text.len() == 24 && text.ends_with('Z'), "{text}");
+        }
+    });
+}
+
+#[test]
+fn events_link_entries_across_midnight_and_only_exported_days_are_written() {
+    // Two days; an event just after midnight is linked to an entry of the first day.
+    let days = DateRange::new("2026-12-07".parse().unwrap(), "2026-12-08".parse().unwrap())
+        .unwrap()
+        .resolve(&tz())
+        .unwrap();
+    let mut entries = example_entries();
+    let late = commit(COMMIT_C, "2026-12-07T17:05:00Z", "After midnight");
+    entries.allocations[0]
+        .evidence
+        .push(late.item().uid().clone());
+    entries
+        .evidence_kinds
+        .insert(late.item().uid().clone(), EvidenceKind::Commit);
+    let mut activity = example_activity();
+    activity.events.truncate(2);
+    activity.events.push(ActivityEventInput {
+        date: "2026-12-08".parse().unwrap(),
+        revision: late,
+        project: Some(ProjectId(5)),
+        repository: Some(team_app()),
+    });
+    // An event of a day that is not exported is not written.
+    activity.events.push(ActivityEventInput {
+        date: "2026-12-09".parse().unwrap(),
+        ..activity.events[0].clone()
+    });
+    let doc = build_export_with_activity(
+        &days,
+        &tz(),
+        &numbered_records(),
+        &example_policy(),
+        &example_options(),
+        &entries,
+        &activity,
+    );
+    let ids = |day: usize| -> Vec<String> {
+        doc.days[day]
+            .activity
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|e| e.id.clone())
+            .collect()
+    };
+    assert_eq!(ids(0), ["e1", "e2"]);
+    assert_eq!(ids(1), ["e3"]);
+    assert_eq!(doc.days[1].activity.as_ref().unwrap()[0].entry_ids, [41]);
+    let entry = &doc.days[0].entries.as_ref().unwrap().approved[0];
+    assert_eq!(
+        entry.activity_ids.as_deref(),
+        Some(&["e1".to_owned(), "e2".to_owned(), "e3".to_owned()][..])
+    );
+    // Only the repository events use; projects of events are named too.
+    assert_eq!(doc.repositories.as_ref().unwrap().len(), 1);
+    let projects: Vec<_> = doc
+        .projects
+        .as_ref()
+        .unwrap()
+        .iter()
+        .map(|p| p.id)
+        .collect();
+    assert_eq!(projects, [3, 5]);
+}
+
+#[test]
+fn an_event_whose_request_is_not_stored_says_so_with_nulls() {
+    let mut activity = example_activity();
+    activity.change_requests.clear();
+    let doc = build_export_with_activity(
+        &example_days(),
+        &tz(),
+        &numbered_records(),
+        &example_policy(),
+        &example_options(),
+        &example_entries(),
+        &activity,
+    );
+    let approval = &doc.days[0].activity.as_ref().unwrap()[3];
+    assert_eq!(approval.action, v1::ActivityAction::Approved);
+    assert_eq!(
+        (
+            approval.number,
+            approval.title.as_deref(),
+            approval.state.as_deref()
+        ),
+        (None, None, None)
+    );
 }

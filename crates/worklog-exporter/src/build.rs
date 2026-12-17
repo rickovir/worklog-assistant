@@ -108,6 +108,7 @@ pub fn build_export<Tz: TimeZone>(
         summary,
         sessions,
         projects: None,
+        repositories: None,
         days: out_days,
     }
 }
@@ -158,6 +159,7 @@ fn privacy(policy: &PrivacyPolicy, applied_at: DateTime<Utc>) -> v1::PrivacyInfo
             exclude: enabled(PrivacyAction::Exclude),
             redact_title: enabled(PrivacyAction::RedactTitle),
         },
+        development_activity: None,
     }
 }
 
@@ -220,6 +222,7 @@ fn day<Tz: TimeZone>(window: &DayWindow, tz: &Tz, dashboard: DailyDashboard) -> 
         sessions,
         applications: dashboard.apps.into_iter().map(application).collect(),
         timeline,
+        activity: None,
         entries: None,
     }
 }
