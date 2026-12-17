@@ -37,7 +37,6 @@ export function DateNavigator({
         Today
       </Button>
       <label className="relative">
-        <span className="sr-only">Pick a date</span>
         <CalendarDays
           size={16}
           className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted"
@@ -46,6 +45,7 @@ export function DateNavigator({
         <input
           type="date"
           className={cx(controlClass, "h-9 w-auto pl-8 tabular-nums")}
+          aria-label="Pick a date"
           value={date}
           max={today}
           onChange={(e) => {

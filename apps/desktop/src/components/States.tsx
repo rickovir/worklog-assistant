@@ -1,48 +1,66 @@
-// Loading, error and empty states of the dashboard.
+// Loading, error and empty states of the Today page.
+import { CalendarX2, Clock3, Play } from "lucide-react";
+import { Button, EmptyState as Empty, ErrorState as Failed, Skeleton } from "../ui";
 
 export function LoadingState() {
   return (
-    <div className="mt-4 animate-pulse space-y-3" aria-busy="true" aria-label="Loading">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="h-20 rounded-md bg-strong" />
-        ))}
+    <div className="space-y-4" aria-busy="true" aria-label="Loading">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
+        <Skeleton className="h-40 rounded-card" />
+        <Skeleton className="h-40 rounded-card" />
       </div>
-      <div className="h-12 rounded-md bg-strong" />
-      <div className="h-48 rounded-md bg-strong" />
+      <div className="grid gap-4 lg:grid-cols-[minmax(16rem,2fr)_minmax(0,3fr)]">
+        <Skeleton className="h-72 rounded-card" />
+        <Skeleton className="h-72 rounded-card" />
+      </div>
     </div>
   );
 }
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return (
-    <div role="alert" className="mt-4 rounded-md border border-danger/40 bg-danger-soft p-4 text-danger-text">
-      <p className="font-medium">Could not load this day.</p>
-      <p className="mt-1">{message}</p>
-      <button type="button" className="mt-2 rounded-md bg-rose-600 px-3 py-1 text-white hover:bg-rose-700" onClick={onRetry}>
-        Retry
-      </button>
-    </div>
-  );
+  return <Failed title="Could not load this day." message={message} onRetry={onRetry} />;
 }
 
-export function EmptyState({ isToday, running }: { isToday: boolean; running: boolean }) {
-  let title: string;
-  let body: string;
+/**
+ * Nothing tracked on the date. Offers Start tracking only for today when not running;
+ * it calls the same explicit toggle as the sidebar. Tracking never starts on its own.
+ */
+export function EmptyState({
+  isToday,
+  running,
+  busy,
+  onStart,
+}: {
+  isToday: boolean;
+  running: boolean;
+  busy: boolean;
+  onStart: () => void;
+}) {
   if (!isToday) {
-    title = "Nothing tracked on this day";
-    body = "No tracking session overlapped this date.";
-  } else if (running) {
-    title = "Tracking started";
-    body = "Your first activity will appear here within a few seconds.";
-  } else {
-    title = "No activity yet today";
-    body = "Press Start tracking when you begin working. Tracking never starts on its own.";
+    return (
+      <Empty icon={<CalendarX2 size={20} />} title="Nothing tracked on this day">
+        No tracking session overlapped this date.
+      </Empty>
+    );
+  }
+  if (running) {
+    return (
+      <Empty icon={<Clock3 size={20} />} title="Tracking started">
+        Your first activity will appear here within a few seconds.
+      </Empty>
+    );
   }
   return (
-    <div className="mt-4 rounded-md border border-dashed border-strong bg-surface p-8 text-center">
-      <p className="font-medium">{title}</p>
-      <p className="mt-1 text-muted">{body}</p>
-    </div>
+    <Empty
+      icon={<Clock3 size={20} />}
+      title="No activity yet today"
+      action={
+        <Button variant="success" loading={busy} icon={<Play size={14} fill="currentColor" />} onClick={onStart}>
+          Start tracking
+        </Button>
+      }
+    >
+      Press Start tracking when you begin working. Tracking never starts on its own.
+    </Empty>
   );
 }

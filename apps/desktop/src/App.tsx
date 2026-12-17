@@ -9,7 +9,6 @@ import { AppUsage } from "./components/AppUsage";
 import { CategoryRulesPanel } from "./components/CategoryRulesPanel";
 import { DateNavigator, dateTitle } from "./components/DateNavigator";
 import { DayReviewPanel } from "./components/DayReviewPanel";
-import { Distribution } from "./components/Distribution";
 import { ExportPanel } from "./components/ExportPanel";
 import { GitHubPanel } from "./components/GitHubPanel";
 import { GitLabPanel } from "./components/GitLabPanel";
@@ -17,6 +16,7 @@ import { GitPanel } from "./components/GitPanel";
 import { Notices } from "./components/Notices";
 import { PrivacyPanel } from "./components/PrivacyPanel";
 import { ProjectsPanel } from "./components/ProjectsPanel";
+import { ReviewCard } from "./components/ReviewCard";
 import { AppShell, PageHeader } from "./components/shell/AppShell";
 import { PanelHost } from "./components/shell/PanelHost";
 import { EmptyState, ErrorState, LoadingState } from "./components/States";
@@ -24,6 +24,7 @@ import { SummaryCards } from "./components/SummaryCards";
 import { Timeline } from "./components/Timeline";
 import { WindowContextPanel } from "./components/WindowContextPanel";
 import { useDashboard } from "./hooks/useDashboard";
+import { useReviewSummary } from "./hooks/useReviewSummary";
 import { useTheme, type ThemeChoice } from "./hooks/useTheme";
 import { useTracker } from "./hooks/useTracker";
 import { addDays, todayKey } from "./lib/format";
@@ -75,6 +76,8 @@ export default function App() {
   // Reload when tracking starts/stops, the open segment changes, or privacy changes.
   const refreshKey = `${status.session?.id ?? "-"}|${status.current?.startedAt ?? "-"}|${privacyVersion}`;
   const dashboard = useDashboard(date, isToday, refreshKey);
+  // Also reloaded on entering and leaving Review, so the card and badge follow your decisions.
+  const review = useReviewSummary(date, `${refreshKey}|${page === "review"}`);
 
   useEffect(() => {
     const report = (e: unknown) => setError(errorMessage(e));
@@ -123,11 +126,18 @@ export default function App() {
   if (data) {
     todayBody =
       data.summary.sessionCount === 0 ? (
-        <EmptyState isToday={isToday} running={running} />
+        <EmptyState isToday={isToday} running={running} busy={busy} onStart={toggleTracking} />
       ) : (
         <>
-          <SummaryCards summary={data.summary} />
-          <Distribution summary={data.summary} />
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
+            <SummaryCards summary={data.summary} />
+            <ReviewCard
+              summary={review.summary}
+              error={review.error}
+              onRetry={review.reload}
+              onOpen={() => navigate("review")}
+            />
+          </div>
           {/* minmax(0, …) tracks: a column's minimum must not be its content's min-content width,
               or long unwrapped titles widen the page. */}
           <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(16rem,2fr)_minmax(0,3fr)]">
@@ -278,6 +288,7 @@ export default function App() {
       status={status}
       trackerBusy={busy}
       onToggleTracking={toggleTracking}
+      reviewBadge={review.summary?.pending}
     >
       {header}
       <Notices
