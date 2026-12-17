@@ -3,8 +3,11 @@
 - Status: Approved for implementation. Decisions A–H in §12 as you answered them on
   2026-12-16: all as proposed except B (window titles follow the app's setting, with an
   opt-out flag). Updated 2026-12-17 for Stage 12 (§13): development activity behind
-  `--include-development-activity` (Stage 12 decision G), ADR number 0021. Stage 11.1 done,
-  not committed (ADR-0021, `worklog_exporter::snapshot`); 11.2 next.
+  `--include-development-activity` (Stage 12 decision G), ADR number 0021. Stage 11.1 done
+  (ADR-0021, `worklog_exporter::snapshot`, commit `b285d5e`). Stage 11.2 done, not
+  committed: `crates/worklog-mcp` as a library (config, `source`, `views`, `query`) with
+  view, validation, privacy, size, read-only, schema-skew and dependency tests; no `rmcp`
+  yet. 11.3 next.
 - Date: 2026-12-16
 - Scope: a separate, read-only **MCP server** that lets Claude Desktop and Claude Code
   read your recorded work and your approved entries, so Claude can help you draft

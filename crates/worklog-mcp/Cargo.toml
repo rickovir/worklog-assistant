@@ -1,0 +1,34 @@
+[package]
+name = "worklog-mcp"
+description = "Read-only MCP server for Worklog Assistant: your recorded work and approved entries for Claude"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Stage 11.2: the library only (configuration, the read-only source and the views).
+# The `worklog-mcp` binary, `rmcp` and `tokio` come in Stage 11.3.
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+chrono.workspace = true
+schemars = { version = "1.2", features = ["chrono04"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+worklog-core.workspace = true
+worklog-exporter.workspace = true
+worklog-storage.workspace = true
+
+[dev-dependencies]
+chrono-tz.workspace = true
+rusqlite.workspace = true
+tempfile.workspace = true
+worklog-correlation.workspace = true
+worklog-credentials.workspace = true
+worklog-evidence.workspace = true
+
+[lints]
+workspace = true

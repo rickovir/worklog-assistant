@@ -1,0 +1,27 @@
+{
+  "serverVersion": "0.1.0",
+  "exportSchemaVersion": "1.1",
+  "database": {
+    "state": "ready",
+    "schemaVersion": 9,
+    "expectedSchemaVersion": 9,
+    "message": null
+  },
+  "timeZone": {
+    "name": "Asia/Jakarta",
+    "utcOffset": "+07:00"
+  },
+  "today": "2026-12-07",
+  "now": "2026-12-07T05:30:00.000Z",
+  "exposure": {
+    "windowTitles": "appSetting",
+    "notes": true,
+    "developmentActivity": false
+  },
+  "limits": {
+    "maxRangeDays": 31,
+    "responseBudgetBytes": 49152,
+    "timelinePageItems": 400
+  },
+  "dataUse": "Whatever a tool returns is sent by your Claude client to Anthropic's API as part of the conversation. worklog-mcp itself makes no network connection and never writes to the database."
+}

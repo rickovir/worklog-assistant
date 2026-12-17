@@ -1,0 +1,121 @@
+{
+  "range": {
+    "startDate": "2026-12-07",
+    "endDate": "2026-12-07",
+    "timeZone": "Asia/Bangkok"
+  },
+  "exportSchemaVersion": "1.1",
+  "groupBy": "category",
+  "totals": {
+    "approvedCount": 2,
+    "observedActiveMs": 1500000,
+    "observedIdleMs": 300000,
+    "unobservedMs": 1800000
+  },
+  "groups": [
+    {
+      "key": {
+        "category": "development"
+      },
+      "totals": {
+        "approvedCount": 1,
+        "observedActiveMs": 1500000,
+        "observedIdleMs": 300000,
+        "unobservedMs": 0
+      },
+      "entries": [
+        {
+          "date": "2026-12-07",
+          "entry": {
+            "id": 41,
+            "kind": "observed",
+            "origin": "suggestion",
+            "projectId": 3,
+            "category": "development",
+            "note": "Export contract tests",
+            "approvedAt": "2026-12-07T12:01:10.000Z",
+            "observedActiveMs": 1500000,
+            "observedIdleMs": 300000,
+            "unobservedMs": 0,
+            "ranges": [
+              {
+                "type": "activity",
+                "sessionId": 7,
+                "start": "2026-12-07T02:00:00.000Z",
+                "end": "2026-12-07T02:25:00.000Z",
+                "durationMs": 1500000
+              },
+              {
+                "type": "idle",
+                "sessionId": 7,
+                "start": "2026-12-07T02:31:00.000Z",
+                "end": "2026-12-07T02:36:00.000Z",
+                "durationMs": 300000
+              }
+            ],
+            "evidence": {
+              "commit": 2
+            },
+            "changes": []
+          }
+        }
+      ]
+    },
+    {
+      "key": {
+        "category": "meeting_discussion"
+      },
+      "totals": {
+        "approvedCount": 1,
+        "observedActiveMs": 0,
+        "observedIdleMs": 0,
+        "unobservedMs": 1800000
+      },
+      "entries": [
+        {
+          "date": "2026-12-07",
+          "entry": {
+            "id": 44,
+            "kind": "unobserved",
+            "origin": "unobserved_manual",
+            "projectId": null,
+            "category": "meeting_discussion",
+            "note": null,
+            "approvedAt": "2026-12-07T12:02:00.000Z",
+            "observedActiveMs": 0,
+            "observedIdleMs": 0,
+            "unobservedMs": 1800000,
+            "ranges": [
+              {
+                "type": "unobserved",
+                "sessionId": null,
+                "start": "2026-12-07T05:00:00.000Z",
+                "end": "2026-12-07T05:30:00.000Z",
+                "durationMs": 1800000
+              }
+            ],
+            "evidence": {},
+            "changes": []
+          }
+        }
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "id": 3,
+      "name": "Worklog Assistant",
+      "archived": false
+    }
+  ],
+  "warnings": {
+    "draftDays": [
+      {
+        "date": "2026-12-07",
+        "draftCount": 1
+      }
+    ],
+    "changedEntries": [],
+    "notReviewedDates": []
+  }
+}

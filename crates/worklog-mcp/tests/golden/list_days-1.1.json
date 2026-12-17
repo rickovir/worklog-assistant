@@ -1,0 +1,27 @@
+{
+  "range": {
+    "startDate": "2026-12-07",
+    "endDate": "2026-12-07",
+    "timeZone": "Asia/Bangkok"
+  },
+  "exportSchemaVersion": "1.1",
+  "days": [
+    {
+      "date": "2026-12-07",
+      "trackedMs": 3300000,
+      "activeMs": 2640000,
+      "idleMs": 660000,
+      "unrecordedMs": 300000,
+      "sessionCount": 1,
+      "entries": {
+        "approvedCount": 2,
+        "observedActiveMs": 1500000,
+        "observedIdleMs": 300000,
+        "unobservedMs": 1800000,
+        "draftCount": 1,
+        "changedCount": 0
+      },
+      "reviewState": "inProgress"
+    }
+  ]
+}
