@@ -7,25 +7,12 @@ import { useEffect, useState } from "react";
 import { CalendarRange, CheckCircle2, Download, FileJson, ShieldCheck } from "lucide-react";
 import { api, errorMessage, type ExportResult, type PrivacyPolicy } from "../api";
 import { formatBytes, formatLongDate, inclusiveDays } from "../lib/format";
+import { privacySummary } from "../lib/privacy";
 import { Banner, Button, Dialog, Field, Input, SegmentedControl, Switch, useToast } from "../ui";
 
 const MAX_DAYS = 31;
 
 type Outcome = { kind: "saved"; result: ExportResult } | { kind: "error"; message: string } | null;
-
-function privacyNote(policy: PrivacyPolicy | null): string {
-  if (!policy) return "Privacy settings apply to the export.";
-  const enabled = policy.rules.filter((r) => r.enabled);
-  const excludes = enabled.filter((r) => r.action === "exclude").length;
-  const redacts = enabled.length - excludes;
-  const titles =
-    policy.titleMode === "full" ? "included where your privacy rules allow" : "not included (titles are off)";
-  const rules = [
-    excludes > 0 && `${excludes} exclude rule${excludes > 1 ? "s" : ""}`,
-    redacts > 0 && `${redacts} redact rule${redacts > 1 ? "s" : ""}`,
-  ].filter(Boolean);
-  return `Window titles: ${titles}${rules.length ? ` (${rules.join(", ")})` : ""}. Excluded apps are exported without their names.`;
-}
 
 /** What is left to review in the exported days, or null when nothing is. */
 function reviewNote(result: ExportResult): string | null {
@@ -187,7 +174,7 @@ export function ExportDialog({
         <div className="flex gap-3 rounded-lg bg-surface-2 px-4 py-3 text-sm text-muted">
           <ShieldCheck size={18} className="mt-0.5 shrink-0 text-accent-text" aria-hidden />
           <div className="space-y-1">
-            <p>{privacyNote(privacy)}</p>
+            <p>{privacySummary(privacy)}</p>
             {running && to >= today && (
               <p>The running session is included up to its last saved checkpoint (at most 30 s ago).</p>
             )}

@@ -1,24 +1,34 @@
-// Local Git collector settings (ADR-0013): scan roots, repositories added by hand, your
-// Git identities, repository status and Sync Now. Minimal by design; the development
-// evidence dashboard comes in a later stage. Sync Now works whether or not tracking runs.
-import { useCallback, useEffect, useState } from "react";
+// Local Git collector settings (ADR-0013; UI Stage U8): scan roots, repositories added by
+// hand, your Git identities, repository status and Sync now. Sync now works whether or not
+// tracking runs. Reads commits you authored with read-only Git commands only.
+import { useEffect, useState } from "react";
+import { EyeOff, FolderOpen, FolderSearch, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { api, errorMessage, type GitOverview, type GitRepository, type GitSyncSummary } from "../api";
 import { formatTime } from "../lib/format";
+import {
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  EmptyState,
+  Field,
+  IconButton,
+  Input,
+  Menu,
+  Skeleton,
+  Switch,
+  useToast,
+  type Tone,
+} from "../ui";
+import { SyncResult, useApply } from "./sources/SourceParts";
 
-const STATE_LABEL: Record<GitRepository["state"], string> = {
-  ok: "Synced",
-  unreadable: "Unreadable",
-  failed: "Failed",
-  excluded: "Excluded",
-  missing: "Not found",
-};
-
-const STATE_CLASS: Record<GitRepository["state"], string> = {
-  ok: "bg-success-soft text-success",
-  unreadable: "bg-danger-soft text-danger-text",
-  failed: "bg-danger-soft text-danger-text",
-  excluded: "bg-strong text-muted",
-  missing: "bg-warn-soft text-warn",
+const STATE: Record<GitRepository["state"], { label: string; tone: Tone }> = {
+  ok: { label: "Synced", tone: "success" },
+  unreadable: { label: "Unreadable", tone: "danger" },
+  failed: { label: "Failed", tone: "danger" },
+  excluded: { label: "Excluded", tone: "neutral" },
+  missing: { label: "Not found", tone: "warn" },
 };
 
 function syncMessage(summary: GitSyncSummary): string {
@@ -32,26 +42,17 @@ function syncMessage(summary: GitSyncSummary): string {
   return `Sync ${summary.status === "ok" ? "finished" : "finished with problems"}: ${parts.join("; ")}.`;
 }
 
-function PathList({
-  paths,
-  empty,
-  onRemove,
-}: {
-  paths: string[];
-  empty: string;
-  onRemove: (path: string) => void;
-}) {
+function PathList({ paths, empty, onRemove }: { paths: string[]; empty: string; onRemove: (path: string) => void }) {
   return (
-    <ul className="mt-1 space-y-1">
+    <ul className="divide-y divide-subtle rounded-lg border border-subtle">
       {paths.map((path) => (
-        <li key={path} className="flex items-center gap-2">
-          <span className="break-all font-mono text-xs">{path}</span>
-          <button type="button" className="ml-auto shrink-0 text-danger-text hover:underline" onClick={() => onRemove(path)}>
-            Remove
-          </button>
+        <li key={path} className="flex items-center gap-2 px-3 py-1.5">
+          <FolderOpen size={14} className="shrink-0 text-muted" aria-hidden />
+          <span className="min-w-0 flex-1 font-mono text-sm break-all">{path}</span>
+          <IconButton label={`Remove ${path}`} icon={<X size={14} />} onClick={() => onRemove(path)} />
         </li>
       ))}
-      {paths.length === 0 && <li className="text-muted">{empty}</li>}
+      {paths.length === 0 && <li className="px-3 py-2 text-sm text-muted">{empty}</li>}
     </ul>
   );
 }
@@ -63,58 +64,103 @@ function FolderInput({ label, onAdd }: { label: string; onAdd: (path: string) =>
       className="mt-2 flex flex-wrap items-center gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        if (path.trim()) onAdd(path).then((ok) => ok && setPath(""));
+        if (path.trim()) void onAdd(path).then((ok) => ok && setPath(""));
       }}
     >
-      <input
-        className="min-w-64 flex-1 rounded border border-strong px-2 py-1 font-mono text-xs"
+      <Input
+        mono
+        className="min-w-64 flex-1"
+        aria-label={label}
         placeholder="C:\Users\me\source"
         value={path}
         onChange={(e) => setPath(e.target.value)}
       />
-      <button
-        type="button"
-        className="rounded-md border border-strong px-3 py-1 hover:bg-surface-2"
+      <Button
+        icon={<FolderSearch size={16} />}
         onClick={() =>
-          api.chooseGitFolder().then((chosen) => {
+          void api.chooseGitFolder().then((chosen) => {
             if (chosen) setPath(chosen);
           })
         }
       >
         Browse…
-      </button>
-      <button type="submit" className="rounded-md bg-accent px-3 py-1 text-accent-fg hover:bg-accent-hover">
+      </Button>
+      <Button type="submit" variant="primary" icon={<Plus size={16} />} disabled={!path.trim()}>
         {label}
-      </button>
+      </Button>
     </form>
   );
 }
 
+function RepositoryRow({ repo, apply }: { repo: GitRepository; apply: ReturnType<typeof useApply<GitOverview>> }) {
+  return (
+    <li className="px-5 py-3" data-repository={repo.path}>
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="flex flex-wrap items-center gap-2">
+            <Badge tone={STATE[repo.state].tone}>{STATE[repo.state].label}</Badge>
+            <span className="font-mono text-sm break-all text-fg">{repo.path}</span>
+            {repo.manual && <Badge>Added by hand</Badge>}
+          </p>
+          <p className="mt-1 text-xs text-muted">
+            {repo.head && <>HEAD: {repo.head} · </>}
+            {repo.worktreeCount > 1 && <>{repo.worktreeCount} worktrees · </>}
+            last sync {formatTime(repo.lastSyncAt)}
+            {repo.state === "ok" && <> · {repo.commitsAdded} new commits</>}
+          </p>
+          {repo.errorDetail && <p className="mt-1 text-sm text-danger-text">{repo.errorDetail}</p>}
+        </div>
+        <Menu
+          label={`More actions for ${repo.path}`}
+          items={[
+            ...(repo.cloneId && repo.state !== "excluded"
+              ? [
+                  {
+                    label: (
+                      <span>
+                        Exclude
+                        <span className="block text-xs font-normal text-muted">Delete its commits; never collect it again</span>
+                      </span>
+                    ),
+                    icon: <EyeOff size={14} />,
+                    danger: true,
+                    onSelect: () => void apply(() => api.excludeGitRepository(repo.cloneId!), "Repository excluded"),
+                  },
+                ]
+              : []),
+            {
+              label: (
+                <span>
+                  Forget
+                  <span className="block text-xs font-normal text-muted">
+                    Delete its commits and status; collected again if found
+                  </span>
+                </span>
+              ),
+              icon: <Trash2 size={14} />,
+              onSelect: () => void apply(() => api.forgetGitRepository(repo.path, repo.cloneId), "Repository forgotten"),
+            },
+          ]}
+        />
+      </div>
+    </li>
+  );
+}
+
 export function GitPanel({ onError }: { onError: (message: string) => void }) {
+  const toast = useToast();
   const [overview, setOverview] = useState<GitOverview | null>(null);
   const [syncing, setSyncing] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [email, setEmail] = useState("");
   const [githubId, setGithubId] = useState("");
   const [githubLogin, setGithubLogin] = useState("");
+  const [idError, setIdError] = useState<string | null>(null);
+  const apply = useApply<GitOverview>(setOverview);
 
   useEffect(() => {
     api.getGitOverview().then(setOverview).catch((e) => onError(errorMessage(e)));
   }, [onError]);
-
-  /** Applies a change; resolves to whether it succeeded. */
-  const apply = useCallback(
-    async (change: () => Promise<GitOverview>) => {
-      try {
-        setOverview(await change());
-        return true;
-      } catch (e) {
-        onError(errorMessage(e));
-        return false;
-      }
-    },
-    [onError],
-  );
 
   const syncNow = async () => {
     setSyncing(true);
@@ -122,194 +168,194 @@ export function GitPanel({ onError }: { onError: (message: string) => void }) {
     try {
       const summary = await api.syncGitNow();
       setOverview(summary.overview);
-      setResult(syncMessage(summary));
+      setResult({ ok: summary.status === "ok", text: syncMessage(summary) });
     } catch (e) {
-      onError(errorMessage(e));
+      toast.error("Sync failed", errorMessage(e));
     } finally {
       setSyncing(false);
     }
   };
 
-  if (!overview) return null;
+  if (!overview) {
+    return (
+      <div className="space-y-4" aria-busy="true" aria-label="Loading">
+        <Skeleton className="h-28 rounded-card" />
+        <Skeleton className="h-40 rounded-card" />
+      </div>
+    );
+  }
   const { git } = overview;
+  const synced = overview.repositories.filter((r) => r.state === "ok").length;
+  const lastSync = overview.repositories.reduce<string | null>(
+    (m, r) => (m === null || Date.parse(r.lastSyncAt) > Date.parse(m) ? r.lastSyncAt : m),
+    null,
+  );
 
   return (
-    <details className="mt-6 rounded-md border border-subtle bg-surface p-4">
-      <summary className="cursor-pointer font-semibold">Local Git repositories</summary>
-
-      <div className="mt-2 flex flex-wrap items-center gap-3">
-        {git.path ? (
-          <span className="text-muted">
-            Git {git.version} <span className="font-mono text-xs">({git.path})</span>
-          </span>
-        ) : (
-          <span className="text-danger-text">{git.error}</span>
-        )}
-        <button
-          type="button"
-          disabled={syncing || !git.path}
-          className="ml-auto rounded-md bg-sky-700 px-3 py-1 text-white hover:bg-sky-800 disabled:opacity-50"
-          onClick={syncNow}
-        >
-          {syncing ? "Syncing…" : "Sync now"}
-        </button>
-      </div>
-      <p className="mt-1 text-xs text-muted">
-        Reads commits you authored with read-only Git commands. Never changes repositories or Git settings, never
-        uses the network, and never stores source code or diffs. Works whether or not tracking is running.
-      </p>
-      {result && (
-        <p role="status" className="mt-2 rounded border border-subtle bg-surface-2 p-2">
-          {result}
-        </p>
-      )}
-
-      <h3 className="mt-4 font-semibold">Repositories</h3>
-      <ul className="mt-1 divide-y divide-subtle">
-        {overview.repositories.map((repo) => (
-          <li key={repo.path} className="py-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={`rounded px-1.5 py-0.5 text-xs ${STATE_CLASS[repo.state]}`}>{STATE_LABEL[repo.state]}</span>
-              <span className="break-all font-mono text-xs">{repo.path}</span>
-              {repo.manual && <span className="text-xs text-muted">(added by hand)</span>}
-              <span className="ml-auto flex shrink-0 gap-3">
-                {repo.cloneId && repo.state !== "excluded" && (
-                  <button
-                    type="button"
-                    className="text-danger-text hover:underline"
-                    title="Delete its commits and never collect it again"
-                    onClick={() => apply(() => api.excludeGitRepository(repo.cloneId!))}
-                  >
-                    Exclude
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="text-muted hover:underline"
-                  title="Delete its commits and status; it is collected again if found again"
-                  onClick={() => apply(() => api.forgetGitRepository(repo.path, repo.cloneId))}
-                >
-                  Forget
-                </button>
-              </span>
-            </div>
-            <div className="mt-0.5 text-xs text-muted">
-              {repo.head && <>HEAD: {repo.head} · </>}
-              {repo.worktreeCount > 1 && <>{repo.worktreeCount} worktrees · </>}
-              last sync {formatTime(repo.lastSyncAt)}
-              {repo.state === "ok" && <> · {repo.commitsAdded} new commits</>}
-            </div>
-            {repo.errorDetail && <p className="mt-1 text-xs text-danger-text">{repo.errorDetail}</p>}
-          </li>
-        ))}
-        {overview.repositories.length === 0 && (
-          <li className="py-2 text-muted">No repositories yet. Add a scan root or a repository, then Sync now.</li>
-        )}
-      </ul>
-
-      <h3 className="mt-4 font-semibold">Scan roots</h3>
-      <p className="text-xs text-muted">
-        Searched 4 levels deep. Skips node_modules, target, dist, build, .venv and similar folders, and never follows
-        symbolic links or junctions.
-      </p>
-      <PathList
-        paths={overview.scanRoots}
-        empty="No scan roots."
-        onRemove={(path) => apply(() => api.removeGitScanRoot(path))}
-      />
-      <FolderInput label="Add scan root" onAdd={(path) => apply(() => api.addGitScanRoot(path))} />
-
-      <h3 className="mt-4 font-semibold">Repositories added by hand</h3>
-      <PathList
-        paths={overview.manualRepositories}
-        empty="None."
-        onRemove={(path) => apply(() => api.removeGitRepository(path))}
-      />
-      <FolderInput label="Add repository" onAdd={(path) => apply(() => api.addGitRepository(path))} />
-
-      <h3 className="mt-4 font-semibold">Your Git identities</h3>
-      <p className="text-xs text-muted">
-        A commit is yours only when its author email is one of these and switched on. The committer never counts.
-      </p>
-      <ul className="mt-1 space-y-1">
-        {overview.identities.map((identity) => (
-          <li key={identity.email} className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={identity.enabled}
-              onChange={(e) => apply(() => api.setGitIdentityEnabled(identity.email, e.target.checked))}
-            />
-            <span className="font-mono text-xs">{identity.email}</span>
-            <span className="text-xs text-muted">({identity.sources.join(", ")})</span>
-            {!identity.enabled && !identity.userAdded && (
-              <span className="text-xs text-warn">found in a repository's config; switch on only if it is yours</span>
-            )}
-            {identity.userAdded && (
-              <button
-                type="button"
-                className="ml-auto text-danger-text hover:underline"
-                onClick={() => apply(() => api.removeGitIdentity(identity.email))}
-              >
-                Remove
-              </button>
-            )}
-          </li>
-        ))}
-        {overview.identities.length === 0 && (
-          <li className="text-muted">None yet; your Git config addresses are added on the first sync.</li>
-        )}
-      </ul>
-      <form
-        className="mt-2 flex flex-wrap items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (email.trim()) apply(() => api.addGitIdentity(email)).then((ok) => ok && setEmail(""));
-        }}
-      >
-        <input
-          className="min-w-64 flex-1 rounded border border-strong px-2 py-1"
-          placeholder="me@example.com"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-        <button type="submit" className="rounded-md bg-accent px-3 py-1 text-accent-fg hover:bg-accent-hover">
-          Add email
-        </button>
-      </form>
-      <form
-        className="mt-2 flex flex-wrap items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const id = Number(githubId);
-          if (!Number.isSafeInteger(id) || id <= 0) {
-            onError("Enter your numeric GitHub user id (shown on api.github.com/users/<login>).");
-            return;
+    <div className="space-y-4">
+      <Card>
+        <CardHeader
+          title="Local Git repositories"
+          description={
+            git.path ? (
+              <>
+                {overview.repositories.length} repositories · {synced} synced
+                {lastSync && <> · last sync {formatTime(lastSync)}</>} · Git {git.version}{" "}
+                <span className="font-mono text-xs">({git.path})</span>
+              </>
+            ) : (
+              <span className="text-danger-text">{git.error}</span>
+            )
           }
-          apply(() => api.addGitHubNoReplyIdentity(id, githubLogin)).then((ok) => {
-            if (ok) {
-              setGithubId("");
-              setGithubLogin("");
-            }
-          });
-        }}
-      >
-        <input
-          className="w-36 rounded border border-strong px-2 py-1"
-          placeholder="GitHub user id"
-          inputMode="numeric"
-          value={githubId}
-          onChange={(e) => setGithubId(e.target.value)}
+          actions={
+            <Button
+              variant="primary"
+              icon={<RefreshCw size={16} />}
+              loading={syncing}
+              disabled={!git.path}
+              onClick={() => void syncNow()}
+            >
+              {syncing ? "Syncing…" : "Sync now"}
+            </Button>
+          }
         />
-        <input
-          className="w-48 rounded border border-strong px-2 py-1"
-          placeholder="GitHub login"
-          value={githubLogin}
-          onChange={(e) => setGithubLogin(e.target.value)}
+        <CardBody className="space-y-3">
+          <p className="text-sm text-muted">
+            Reads commits you authored with read-only Git commands. Never changes repositories or Git settings, never
+            uses the network, and never stores source code or diffs. Works whether or not tracking is running.
+          </p>
+          {result && <SyncResult ok={result.ok}>{result.text}</SyncResult>}
+        </CardBody>
+        {overview.repositories.length === 0 ? (
+          <div className="px-5 pb-5">
+            <EmptyState title="No repositories yet">Add a scan root or a repository, then Sync now.</EmptyState>
+          </div>
+        ) : (
+          <ul className="divide-y divide-subtle border-t border-subtle">
+            {overview.repositories.map((repo) => (
+              <RepositoryRow key={repo.path} repo={repo} apply={apply} />
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader
+            title="Scan roots"
+            description="Searched 4 levels deep. Skips node_modules, target, dist, build, .venv and similar folders, and never follows symbolic links or junctions."
+          />
+          <CardBody>
+            <PathList
+              paths={overview.scanRoots}
+              empty="No scan roots."
+              onRemove={(path) => void apply(() => api.removeGitScanRoot(path), "Scan root removed")}
+            />
+            <FolderInput label="Add scan root" onAdd={(path) => apply(() => api.addGitScanRoot(path), "Scan root added")} />
+          </CardBody>
+        </Card>
+        <Card>
+          <CardHeader title="Repositories added by hand" description="Single repositories outside your scan roots." />
+          <CardBody>
+            <PathList
+              paths={overview.manualRepositories}
+              empty="None."
+              onRemove={(path) => void apply(() => api.removeGitRepository(path), "Repository removed")}
+            />
+            <FolderInput
+              label="Add repository"
+              onAdd={(path) => apply(() => api.addGitRepository(path), "Repository added")}
+            />
+          </CardBody>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader
+          title="Your Git identities"
+          description="A commit is yours only when its author email is one of these and switched on. The committer never counts."
         />
-        <button type="submit" className="rounded-md bg-accent px-3 py-1 text-accent-fg hover:bg-accent-hover">
-          Add GitHub no-reply addresses
-        </button>
-      </form>
-    </details>
+        <CardBody className="space-y-5">
+          <ul className="divide-y divide-subtle rounded-lg border border-subtle">
+            {overview.identities.map((identity) => (
+              <li key={identity.email} className="flex items-start gap-3 px-3 py-2">
+                <Switch
+                  className="min-w-0 flex-1"
+                  checked={identity.enabled}
+                  onCheckedChange={(on) => void apply(() => api.setGitIdentityEnabled(identity.email, on))}
+                  label={<span className="font-mono text-sm">{identity.email}</span>}
+                  description={
+                    <>
+                      From {identity.sources.join(", ")}
+                      {!identity.enabled && !identity.userAdded && (
+                        <span className="block text-warn">
+                          Found in a repository&apos;s config; switch on only if it is yours.
+                        </span>
+                      )}
+                    </>
+                  }
+                />
+                {identity.userAdded && (
+                  <IconButton
+                    label={`Remove ${identity.email}`}
+                    icon={<X size={14} />}
+                    onClick={() => void apply(() => api.removeGitIdentity(identity.email), "Email removed")}
+                  />
+                )}
+              </li>
+            ))}
+            {overview.identities.length === 0 && (
+              <li className="px-3 py-2 text-sm text-muted">
+                None yet; your Git config addresses are added on the first sync.
+              </li>
+            )}
+          </ul>
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (email.trim()) void apply(() => api.addGitIdentity(email), "Email added").then((ok) => ok && setEmail(""));
+            }}
+          >
+            <Field label="Email address" className="min-w-64 flex-1">
+              <Input type="email" placeholder="me@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+            </Field>
+            <Button type="submit" icon={<Plus size={16} />} disabled={!email.trim()}>
+              Add email
+            </Button>
+          </form>
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const id = Number(githubId);
+              if (!Number.isSafeInteger(id) || id <= 0) {
+                setIdError("Enter your numeric GitHub user id (shown on api.github.com/users/<login>).");
+                return;
+              }
+              setIdError(null);
+              void apply(() => api.addGitHubNoReplyIdentity(id, githubLogin), "GitHub no-reply addresses added").then(
+                (ok) => {
+                  if (ok) {
+                    setGithubId("");
+                    setGithubLogin("");
+                  }
+                },
+              );
+            }}
+          >
+            <Field label="GitHub user id" error={idError} className="w-40">
+              <Input inputMode="numeric" value={githubId} onChange={(e) => setGithubId(e.target.value)} />
+            </Field>
+            <Field label="GitHub login" className="w-48">
+              <Input value={githubLogin} onChange={(e) => setGithubLogin(e.target.value)} />
+            </Field>
+            <Button type="submit" icon={<Plus size={16} />} className={idError ? "mb-6" : undefined}>
+              Add GitHub no-reply addresses
+            </Button>
+          </form>
+        </CardBody>
+      </Card>
+    </div>
   );
 }

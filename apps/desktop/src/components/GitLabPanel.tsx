@@ -1,9 +1,9 @@
-// GitLab Self-Managed connector settings (ADR-0016): connect to an instance you name with a
-// token, rotate or remove it, choose projects, check access and Sync now. Minimal by
-// design; the development evidence dashboard comes in a later stage. Sync is manual and
-// works whether or not tracking runs. The token is sent to the app once and kept only in
-// Windows Credential Manager; it is never shown again.
-import { useCallback, useEffect, useState } from "react";
+// GitLab Self-Managed connector settings (ADR-0016; UI Stage U8): connect to an instance
+// you name with a token, rotate or remove it, choose projects, check access and Sync now.
+// Sync is manual and works whether or not tracking runs. The token is sent to the app once
+// and kept only in Windows Credential Manager; it is never shown again.
+import { useEffect, useState } from "react";
+import { GitMerge, KeyRound, ListChecks, Plus, RefreshCw, ShieldCheck, Trash2, X } from "lucide-react";
 import {
   api,
   errorMessage,
@@ -13,21 +13,27 @@ import {
   type GitLabProject,
   type GitLabSyncSummary,
   type GitLabTokenResult,
-  type SyncStatus,
   type VisibleGitLabProjects,
 } from "../api";
 import { formatTime } from "../lib/format";
+import {
+  Banner,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  ConfirmDialog,
+  Field,
+  IconButton,
+  Input,
+  Menu,
+  SectionLabel,
+  Skeleton,
+  useToast,
+} from "../ui";
+import { AccessTable, PickList, SyncBadge, SyncResult, TokenForm, plural, useApply } from "./sources/SourceParts";
 
-const STATUS_LABEL: Record<SyncStatus, string> = { ok: "Synced", partial: "Partly synced", failed: "Failed" };
-const STATUS_CLASS: Record<SyncStatus, string> = {
-  ok: "bg-success-soft text-success",
-  partial: "bg-warn-soft text-warn",
-  failed: "bg-danger-soft text-danger-text",
-};
-
-function plural(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
+type Apply = ReturnType<typeof useApply<GitLabOverview>>;
 
 function syncMessage(summary: GitLabSyncSummary): string {
   const sum = (f: (p: GitLabSyncSummary["projects"][number]) => number) =>
@@ -51,49 +57,14 @@ function syncMessage(summary: GitLabSyncSummary): string {
   return `${head}: ${parts.join("; ")}.${summary.errorDetail ? ` ${summary.errorDetail}` : ""}`;
 }
 
-function TokenForm({ label, onSubmit }: { label: string; onSubmit: (token: string) => Promise<boolean> }) {
-  const [token, setToken] = useState("");
-  const [busy, setBusy] = useState(false);
-  return (
-    <form
-      className="mt-2 flex flex-wrap items-center gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!token.trim()) return;
-        setBusy(true);
-        onSubmit(token)
-          .then((ok) => ok && setToken(""))
-          .finally(() => setBusy(false));
-      }}
-    >
-      <input
-        type="password"
-        autoComplete="off"
-        spellCheck={false}
-        aria-label="GitLab token"
-        className="min-w-64 flex-1 rounded border border-strong px-2 py-1 font-mono text-xs"
-        placeholder="glpat-…"
-        value={token}
-        onChange={(e) => setToken(e.target.value)}
-      />
-      <button
-        type="submit"
-        disabled={busy || !token.trim()}
-        className="rounded-md bg-accent px-3 py-1 text-accent-fg hover:bg-accent-hover disabled:opacity-50"
-      >
-        {busy ? "Checking…" : label}
-      </button>
-    </form>
-  );
-}
-
-function ConnectForm({ onConnected, onError }: { onConnected: (r: GitLabTokenResult) => void; onError: (m: string) => void }) {
+function ConnectForm({ onConnected }: { onConnected: (r: GitLabTokenResult) => void }) {
+  const toast = useToast();
   const [baseUrl, setBaseUrl] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   return (
     <form
-      className="mt-2 flex flex-wrap items-center gap-2"
+      className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
       onSubmit={(e) => {
         e.preventDefault();
         if (!baseUrl.trim() || !token.trim()) return;
@@ -105,75 +76,39 @@ function ConnectForm({ onConnected, onError }: { onConnected: (r: GitLabTokenRes
             setToken("");
             setBaseUrl("");
           })
-          .catch((err) => onError(errorMessage(err)))
+          .catch((err) => toast.error("Could not connect", errorMessage(err)))
           .finally(() => setBusy(false));
       }}
     >
-      <input
-        aria-label="GitLab address"
-        spellCheck={false}
-        className="min-w-56 flex-1 rounded border border-strong px-2 py-1 font-mono text-xs"
-        placeholder="https://gitlab.example.com:8443"
-        value={baseUrl}
-        onChange={(e) => setBaseUrl(e.target.value)}
-      />
-      <input
-        type="password"
-        autoComplete="off"
-        spellCheck={false}
-        aria-label="GitLab token"
-        className="min-w-56 flex-1 rounded border border-strong px-2 py-1 font-mono text-xs"
-        placeholder="glpat-…"
-        value={token}
-        onChange={(e) => setToken(e.target.value)}
-      />
-      <button
-        type="submit"
-        disabled={busy || !baseUrl.trim() || !token.trim()}
-        className="rounded-md bg-accent px-3 py-1 text-accent-fg hover:bg-accent-hover disabled:opacity-50"
-      >
+      <Field label="GitLab address">
+        <Input
+          mono
+          spellCheck={false}
+          placeholder="https://gitlab.example.com:8443"
+          value={baseUrl}
+          onChange={(e) => setBaseUrl(e.target.value)}
+        />
+      </Field>
+      <Field label="GitLab token">
+        <Input
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          className="font-mono"
+          placeholder="glpat-…"
+          value={token}
+          onChange={(e) => setToken(e.target.value)}
+        />
+      </Field>
+      <Button type="submit" variant="primary" loading={busy} disabled={!baseUrl.trim() || !token.trim()}>
         {busy ? "Checking…" : "Connect"}
-      </button>
+      </Button>
     </form>
   );
 }
 
-function AccessTable({ checks }: { checks: GitLabEndpointCheck[] }) {
-  return (
-    <table className="mt-1 w-full text-xs">
-      <thead>
-        <tr className="text-left text-muted">
-          <th className="py-0.5 pr-2 font-normal">Endpoint</th>
-          <th className="py-0.5 pr-2 font-normal">Used for</th>
-          <th className="py-0.5 font-normal">Access</th>
-        </tr>
-      </thead>
-      <tbody>
-        {checks.map((check) => (
-          <tr key={check.endpoint} className="align-top">
-            <td className="py-0.5 pr-2 font-mono">{check.endpoint}</td>
-            <td className="py-0.5 pr-2">{check.purpose}</td>
-            <td className={`py-0.5 ${check.allowed ? "text-success" : "text-danger-text"}`}>
-              {check.allowed ? "allowed" : (check.errorDetail ?? "refused")}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-function ProjectRow({
-  connection,
-  project,
-  apply,
-  onError,
-}: {
-  connection: GitLabConnection;
-  project: GitLabProject;
-  apply: (change: () => Promise<GitLabOverview>) => Promise<boolean>;
-  onError: (message: string) => void;
-}) {
+function ProjectRow({ connection, project, apply }: { connection: GitLabConnection; project: GitLabProject; apply: Apply }) {
+  const toast = useToast();
   const [checks, setChecks] = useState<GitLabEndpointCheck[] | null>(null);
   const [checking, setChecking] = useState(false);
   const check = async () => {
@@ -181,51 +116,47 @@ function ProjectRow({
     try {
       setChecks(await api.checkGitLabAccess(connection.sourceId, project.path));
     } catch (e) {
-      onError(errorMessage(e));
+      toast.error("Access check failed", errorMessage(e));
     } finally {
       setChecking(false);
     }
   };
   return (
-    <li className="py-2">
+    <li className="py-3" data-project-path={project.path}>
       <div className="flex flex-wrap items-center gap-2">
-        {project.status ? (
-          <span className={`rounded px-1.5 py-0.5 text-xs ${STATUS_CLASS[project.status]}`}>
-            {STATUS_LABEL[project.status]}
-          </span>
-        ) : (
-          <span className="rounded bg-surface-2 px-1.5 py-0.5 text-xs text-muted">Not synced yet</span>
-        )}
-        <span className="font-mono text-xs">{project.path}</span>
-        {project.excluded && <span className="text-xs text-muted">(excluded; never synced)</span>}
-        <span className="ml-auto flex shrink-0 gap-3">
-          <button
-            type="button"
-            disabled={checking || !connection.tokenStored}
-            className="text-muted hover:underline disabled:opacity-50"
-            title="Call each endpoint the sync uses once and show whether it answered"
-            onClick={check}
-          >
-            {checking ? "Checking…" : "Check access"}
-          </button>
-          <button
-            type="button"
-            className="text-danger-text hover:underline"
-            title="Stop syncing it; evidence already collected stays"
-            onClick={() => apply(() => api.setGitLabProjectSelected(connection.sourceId, project.path, false))}
-          >
-            Remove
-          </button>
-        </span>
+        <SyncBadge status={project.status} />
+        <span className="min-w-0 flex-1 font-mono text-sm break-all">{project.path}</span>
+        {project.excluded && <span className="text-xs text-muted">Excluded; never synced</span>}
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<ShieldCheck size={14} />}
+          loading={checking}
+          disabled={!connection.tokenStored}
+          title="Call each endpoint the sync uses once and show whether it answered"
+          onClick={() => void check()}
+        >
+          {checking ? "Checking…" : "Check access"}
+        </Button>
+        <IconButton
+          label={`Stop syncing ${project.path} (evidence already collected stays)`}
+          icon={<X size={14} />}
+          onClick={() =>
+            void apply(
+              () => api.setGitLabProjectSelected(connection.sourceId, project.path, false),
+              "Project removed; its evidence stays",
+            )
+          }
+        />
       </div>
       {project.lastSyncAt && (
-        <div className="mt-0.5 text-xs text-muted">
+        <p className="mt-1 text-xs text-muted">
           last sync {formatTime(project.lastSyncAt)} ·{" "}
           {plural(project.mergeRequestsSeen, "merge request", "merge requests")} updated ·{" "}
           {plural(project.itemsRecorded, "item", "items")} recorded
-        </div>
+        </p>
       )}
-      {project.errorDetail && <p className="mt-1 text-xs text-danger-text">{project.errorDetail}</p>}
+      {project.errorDetail && <p className="mt-1 text-sm text-danger-text">{project.errorDetail}</p>}
       {checks && <AccessTable checks={checks} />}
     </li>
   );
@@ -234,21 +165,22 @@ function ProjectRow({
 function ConnectionCard({
   connection,
   apply,
-  onError,
   onToken,
 }: {
   connection: GitLabConnection;
-  apply: (change: () => Promise<GitLabOverview>) => Promise<boolean>;
-  onError: (message: string) => void;
+  apply: Apply;
   onToken: (result: GitLabTokenResult) => void;
 }) {
+  const toast = useToast();
   const [syncing, setSyncing] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [rotating, setRotating] = useState(!connection.tokenStored);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [path, setPath] = useState("");
   const [visible, setVisible] = useState<VisibleGitLabProjects | null>(null);
   const [loading, setLoading] = useState(false);
   const chosen = new Set(connection.projects.map((p) => p.path));
+  const account = connection.username ?? "GitLab account";
 
   const syncNow = async () => {
     setSyncing(true);
@@ -256,9 +188,9 @@ function ConnectionCard({
     try {
       const summary = await api.syncGitLabNow(connection.sourceId);
       await apply(async () => summary.overview);
-      setResult(syncMessage(summary));
+      setResult({ ok: summary.status === "ok", text: syncMessage(summary) });
     } catch (e) {
-      onError(errorMessage(e));
+      toast.error("Sync failed", errorMessage(e));
     } finally {
       setSyncing(false);
     }
@@ -269,7 +201,7 @@ function ConnectionCard({
     try {
       setVisible(await api.listGitLabProjects(connection.sourceId));
     } catch (e) {
-      onError(errorMessage(e));
+      toast.error("Could not list projects", errorMessage(e));
     } finally {
       setLoading(false);
     }
@@ -286,201 +218,215 @@ function ConnectionCard({
       return ok;
     });
 
-  const remove = () => {
-    const ok = window.confirm(
-      `Remove the GitLab connection for ${connection.username ?? "this account"} on ${connection.instance}? ` +
-        "Its token is deleted from Windows Credential Manager, and evidence that only this connection " +
-        "observed is deleted. Evidence another source also observed is kept.",
-    );
-    if (ok) apply(() => api.removeGitLabConnection(connection.sourceId));
-  };
-
   return (
-    <div className="mt-3 rounded border border-subtle p-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="font-semibold">{connection.username ?? "GitLab account"}</span>
-        <span className="text-xs text-muted">
-          {connection.baseUrl ?? connection.instance} · connected {formatTime(connection.createdAt)}
-        </span>
-        <span className="ml-auto flex shrink-0 gap-3">
-          <button type="button" className="text-muted hover:underline" onClick={() => setRotating(!rotating)}>
-            Replace token
-          </button>
-          <button type="button" className="text-danger-text hover:underline" onClick={remove}>
-            Remove connection
-          </button>
-          <button
-            type="button"
-            disabled={syncing || !connection.tokenStored || connection.projects.length === 0}
-            className="rounded-md bg-sky-700 px-3 py-1 text-white hover:bg-sky-800 disabled:opacity-50"
-            onClick={syncNow}
-          >
-            {syncing ? "Syncing…" : "Sync now"}
-          </button>
-        </span>
-      </div>
-      {!connection.tokenStored && (
-        <p className="mt-2 rounded border border-warn/30 bg-warn-soft p-2 text-xs text-warn">
-          {connection.tokenError ??
-            "The token is missing from Windows Credential Manager. Enter it again with Replace token."}
-        </p>
-      )}
-      {rotating && (
-        <TokenForm
-          label="Save new token"
-          onSubmit={async (token) => {
-            try {
-              const r = await api.replaceGitLabToken(connection.sourceId, token);
-              onToken(r);
-              setRotating(false);
-              return true;
-            } catch (e) {
-              onError(errorMessage(e));
-              return false;
-            }
-          }}
-        />
-      )}
-      {result && (
-        <p role="status" className="mt-2 rounded border border-subtle bg-surface-2 p-2">
-          {result}
-        </p>
-      )}
-
-      <h4 className="mt-3 font-semibold">Projects</h4>
-      <ul className="mt-1 divide-y divide-subtle">
-        {connection.projects.map((project) => (
-          <ProjectRow key={project.path} connection={connection} project={project} apply={apply} onError={onError} />
-        ))}
-        {connection.projects.length === 0 && (
-          <li className="py-2 text-muted">No projects chosen. Add one below, then Sync now.</li>
+    <Card data-connection={connection.sourceId}>
+      <CardHeader
+        icon={<GitMerge size={18} />}
+        title={account}
+        description={`${connection.baseUrl ?? connection.instance} · connected ${formatTime(connection.createdAt)} · ${plural(connection.projects.length, "project", "projects")}`}
+        actions={
+          <>
+            <Button
+              variant="primary"
+              icon={<RefreshCw size={16} />}
+              loading={syncing}
+              disabled={!connection.tokenStored || connection.projects.length === 0}
+              onClick={() => void syncNow()}
+            >
+              {syncing ? "Syncing…" : "Sync now"}
+            </Button>
+            <Menu
+              label={`More actions for ${account}`}
+              items={[
+                { label: "Replace token", icon: <KeyRound size={14} />, onSelect: () => setRotating(true) },
+                null,
+                { label: "Remove connection…", icon: <Trash2 size={14} />, danger: true, onSelect: () => setConfirmRemove(true) },
+              ]}
+            />
+          </>
+        }
+      />
+      <CardBody className="space-y-3">
+        {!connection.tokenStored && (
+          <Banner tone="warn">
+            {connection.tokenError ??
+              "The token is missing from Windows Credential Manager. Enter it again with Replace token."}
+          </Banner>
         )}
-      </ul>
-      <form
-        className="mt-2 flex flex-wrap items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (path.trim()) select(path.trim(), true).then((ok) => ok && setPath(""));
-        }}
-      >
-        <input
-          className="min-w-48 flex-1 rounded border border-strong px-2 py-1 font-mono text-xs"
-          placeholder="group/project"
-          list={`gitlab-local-${connection.sourceId}`}
-          value={path}
-          onChange={(e) => setPath(e.target.value)}
-        />
-        <datalist id={`gitlab-local-${connection.sourceId}`}>
-          {connection.localProjects
-            .filter((p) => !chosen.has(p))
-            .map((p) => (
-              <option key={p} value={p} />
+        {rotating && (
+          <div className="rounded-lg border border-subtle bg-surface-2/60 p-3">
+            <p className="mb-2 text-sm font-medium">Replace token</p>
+            <TokenForm
+              label="Save new token"
+              ariaLabel="GitLab token"
+              placeholder="glpat-…"
+              onCancel={connection.tokenStored ? () => setRotating(false) : undefined}
+              onSubmit={async (token) => {
+                try {
+                  const r = await api.replaceGitLabToken(connection.sourceId, token);
+                  onToken(r);
+                  setRotating(false);
+                  return true;
+                } catch (e) {
+                  toast.error("The token was not saved", errorMessage(e));
+                  return false;
+                }
+              }}
+            />
+          </div>
+        )}
+        {result && <SyncResult ok={result.ok}>{result.text}</SyncResult>}
+
+        <div>
+          <SectionLabel>Projects</SectionLabel>
+          <ul className="divide-y divide-subtle">
+            {connection.projects.map((project) => (
+              <ProjectRow key={project.path} connection={connection} project={project} apply={apply} />
             ))}
-        </datalist>
-        <button type="submit" className="rounded-md bg-accent px-3 py-1 text-accent-fg hover:bg-accent-hover">
-          Add project
-        </button>
-        <button
-          type="button"
-          disabled={loading || !connection.tokenStored}
-          className="rounded-md border border-strong px-3 py-1 hover:bg-surface-2 disabled:opacity-50"
-          onClick={loadVisible}
-        >
-          {loading ? "Loading…" : "Choose from GitLab…"}
-        </button>
-      </form>
-      {visible && (
-        <div className="mt-2 max-h-64 overflow-y-auto rounded border border-subtle p-2">
-          {!visible.complete && <p className="text-xs text-warn">Showing the first 1,000; add others by path.</p>}
-          <ul className="space-y-0.5">
-            {visible.projects.map((p) => (
-              <li key={p.path} className="flex items-center gap-2">
-                <input type="checkbox" checked={p.selected} onChange={(e) => select(p.path, e.target.checked)} />
-                <span className="font-mono text-xs">{p.path}</span>
-                {p.archived && <span className="text-xs text-muted">archived</span>}
-              </li>
-            ))}
-            {visible.projects.length === 0 && (
-              <li className="text-xs text-muted">You are not a member of any project on this instance.</li>
+            {connection.projects.length === 0 && (
+              <li className="py-3 text-sm text-muted">No projects chosen. Add one below, then Sync now.</li>
             )}
           </ul>
+          <form
+            className="mt-2 flex flex-wrap items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (path.trim()) void select(path.trim(), true).then((ok) => ok && setPath(""));
+            }}
+          >
+            <Input
+              mono
+              className="min-w-48 flex-1"
+              aria-label="Project to add (group/project)"
+              placeholder="group/project"
+              list={`gitlab-local-${connection.sourceId}`}
+              value={path}
+              onChange={(e) => setPath(e.target.value)}
+            />
+            <datalist id={`gitlab-local-${connection.sourceId}`}>
+              {connection.localProjects
+                .filter((p) => !chosen.has(p))
+                .map((p) => (
+                  <option key={p} value={p} />
+                ))}
+            </datalist>
+            <Button type="submit" icon={<Plus size={16} />} disabled={!path.trim()}>
+              Add project
+            </Button>
+            <Button
+              variant="ghost"
+              icon={<ListChecks size={16} />}
+              loading={loading}
+              disabled={!connection.tokenStored}
+              onClick={() => void loadVisible()}
+            >
+              {loading ? "Loading…" : "Choose from GitLab…"}
+            </Button>
+          </form>
+          {visible && (
+            <PickList
+              complete={visible.complete}
+              incompleteNote="Showing the first 1,000; add others by path."
+              empty="You are not a member of any project on this instance."
+              items={visible.projects.map((p) => ({ key: p.path, selected: p.selected, tags: p.archived ? ["archived"] : [] }))}
+              onToggle={(key, selected) => void select(key, selected)}
+            />
+          )}
         </div>
-      )}
-    </div>
+      </CardBody>
+
+      <ConfirmDialog
+        open={confirmRemove}
+        onOpenChange={setConfirmRemove}
+        title={`Remove the GitLab connection for ${connection.username ?? "this account"} on ${connection.instance}?`}
+        confirmLabel="Remove connection"
+        danger
+        onConfirm={() => apply(() => api.removeGitLabConnection(connection.sourceId), "Connection removed")}
+      >
+        Its token is deleted from Windows Credential Manager, and evidence that only this connection observed is
+        deleted. Evidence another source also observed is kept.
+      </ConfirmDialog>
+    </Card>
   );
 }
 
 export function GitLabPanel({ onError }: { onError: (message: string) => void }) {
   const [overview, setOverview] = useState<GitLabOverview | null>(null);
   const [notice, setNotice] = useState<GitLabTokenResult | null>(null);
+  const apply = useApply<GitLabOverview>(setOverview);
 
   useEffect(() => {
     api.getGitLabOverview().then(setOverview).catch((e) => onError(errorMessage(e)));
   }, [onError]);
-
-  /** Applies a change; resolves to whether it succeeded. */
-  const apply = useCallback(
-    async (change: () => Promise<GitLabOverview>) => {
-      try {
-        setOverview(await change());
-        return true;
-      } catch (e) {
-        onError(errorMessage(e));
-        return false;
-      }
-    },
-    [onError],
-  );
 
   const onToken = (result: GitLabTokenResult) => {
     setOverview(result.overview);
     setNotice(result);
   };
 
-  if (!overview) return null;
+  if (!overview) {
+    return (
+      <div aria-busy="true" aria-label="Loading">
+        <Skeleton className="h-48 rounded-card" />
+      </div>
+    );
+  }
+  const projectCount = overview.connections.reduce((s, c) => s + c.projects.length, 0);
 
   return (
-    <details className="mt-6 rounded-md border border-subtle bg-surface p-4">
-      <summary className="cursor-pointer font-semibold">GitLab Self-Managed</summary>
-      <p className="mt-2 text-xs text-muted">
-        Collects, from the projects you choose on your GitLab instance: merge requests, who wrote them, who was asked to
-        review them, your comments, and your approvals and unapprovals. Being a requested reviewer is not counted as a
-        review. Reads metadata only: never source code, diffs or file contents; other people are recorded by username,
-        never by email. Text of your own merge requests and comments is {overview.storeOwnBodies ? "kept" : "not kept"}.
-        Sync is manual and works whether or not tracking is running.
-      </p>
-      <p className="mt-1 text-xs text-muted">
-        Use a personal access token with only the <strong>read_api</strong> scope, and at least the Reporter role in the
-        projects. The token is kept only in Windows Credential Manager and is never shown again; tokens of the glab
-        command-line tool are never read.
-      </p>
+    <div className="space-y-4">
+      <div className="space-y-2 text-sm text-muted">
+        <p className="font-medium text-fg">
+          {overview.connections.length === 0
+            ? "Not connected"
+            : `${plural(overview.connections.length, "connection", "connections")} · ${plural(projectCount, "project", "projects")}`}
+        </p>
+        <p className="max-w-3xl">
+          Collects, from the projects you choose on your GitLab instance: merge requests, who wrote them, who was asked
+          to review them, your comments, and your approvals and unapprovals. Being a requested reviewer is not counted
+          as a review. Reads metadata only: never source code, diffs or file contents; other people are recorded by
+          username, never by email. Text of your own merge requests and comments is{" "}
+          {overview.storeOwnBodies ? "kept" : "not kept"}. Sync is manual and works whether or not tracking is running.
+        </p>
+      </div>
 
       {notice && (
-        <div role="status" className="mt-2 rounded border border-subtle bg-surface-2 p-2 text-xs">
-          Token for <strong>{notice.username}</strong> saved.
-          {notice.version && <> GitLab {notice.version}.</>}
-          {notice.scopes && <> Scopes: {notice.scopes.join(", ")}.</>}
-          {notice.expires && <> It expires {notice.expires}.</>}
+        <Banner
+          tone={notice.warnings.length > 0 ? "warn" : "info"}
+          title={`Token for ${notice.username} saved`}
+          onDismiss={() => setNotice(null)}
+        >
+          {notice.version && <>GitLab {notice.version}. </>}
+          {notice.scopes && <>Scopes: {notice.scopes.join(", ")}. </>}
+          {notice.expires && <>It expires {notice.expires}.</>}
           {notice.warnings.map((w) => (
-            <p key={w} className="mt-1 text-warn">
+            <span key={w} className="block">
               {w}
-            </p>
+            </span>
           ))}
-        </div>
+        </Banner>
       )}
 
       {overview.connections.map((connection) => (
-        <ConnectionCard
-          key={connection.sourceId}
-          connection={connection}
-          apply={apply}
-          onError={onError}
-          onToken={onToken}
-        />
+        <ConnectionCard key={connection.sourceId} connection={connection} apply={apply} onToken={onToken} />
       ))}
 
-      <h3 className="mt-4 font-semibold">{overview.connections.length === 0 ? "Connect" : "Connect another instance or account"}</h3>
-      <ConnectForm onConnected={onToken} onError={onError} />
-    </details>
+      <Card>
+        <CardHeader
+          icon={<GitMerge size={18} />}
+          title={overview.connections.length === 0 ? "Connect instance" : "Connect another instance or account"}
+          description={
+            <>
+              Use a personal access token with only the <strong className="text-fg">read_api</strong> scope, and at
+              least the Reporter role in the projects. The token is kept only in Windows Credential Manager and is never
+              shown again; tokens of the glab command-line tool are never read.
+            </>
+          }
+        />
+        <CardBody>
+          <ConnectForm onConnected={onToken} />
+        </CardBody>
+      </Card>
+    </div>
   );
 }

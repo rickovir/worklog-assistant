@@ -417,8 +417,43 @@ const git: GitOverview = {
   ],
 };
 
-const github: GitHubOverview = { connections: [], localRepositories: ["acme/customer-portal"], storeOwnBodies: false };
-const gitlab: GitLabOverview = { connections: [], storeOwnBodies: false };
+const github: GitHubOverview = {
+  connections: [
+    {
+      sourceId: 11, login: "dev-user", userId: 42, createdAt: "2026-11-02T09:00:00Z", tokenStored: true, tokenError: null,
+      repositories: [
+        {
+          fullName: "acme/customer-portal", excluded: false, status: "ok", errorCode: null, errorDetail: null,
+          lastSyncAt: new Date().toISOString(), lastOkAt: new Date().toISOString(), pullRequestsSeen: 4, itemsRecorded: 11,
+        },
+        {
+          fullName: "acme/billing", excluded: false, status: "partial", errorCode: "forbidden",
+          errorDetail: "GitHub refused review comments (403). Check access to see which permission is missing.",
+          lastSyncAt: new Date().toISOString(), lastOkAt: null, pullRequestsSeen: 1, itemsRecorded: 2,
+        },
+      ],
+    },
+  ],
+  localRepositories: ["acme/customer-portal", "acme/website"],
+  storeOwnBodies: false,
+};
+const gitlab: GitLabOverview = {
+  connections: [
+    {
+      sourceId: 21, instance: "gitlab.example.com", baseUrl: "https://gitlab.example.com", username: "dev", userId: 7,
+      createdAt: "2026-11-05T09:00:00Z", tokenStored: false,
+      tokenError: "The token is missing from Windows Credential Manager. Enter it again with Replace token.",
+      projects: [
+        {
+          path: "tools/worklog-assistant", excluded: false, status: null, errorCode: null, errorDetail: null,
+          lastSyncAt: null, mergeRequestsSeen: 0, itemsRecorded: 0,
+        },
+      ],
+      localProjects: ["tools/worklog-assistant"],
+    },
+  ],
+  storeOwnBodies: false,
+};
 
 // ----- dispatch -----------------------------------------------------------------------
 

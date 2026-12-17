@@ -18,7 +18,6 @@ import { PrivacyPanel } from "./components/PrivacyPanel";
 import { ProjectsPanel } from "./components/ProjectsPanel";
 import { ReviewCard } from "./components/ReviewCard";
 import { AppShell, PageHeader } from "./components/shell/AppShell";
-import { PanelHost } from "./components/shell/PanelHost";
 import { EmptyState, ErrorState, LoadingState } from "./components/States";
 import { SummaryCards } from "./components/SummaryCards";
 import { Timeline } from "./components/Timeline";
@@ -29,7 +28,9 @@ import { useTheme, type ThemeChoice } from "./hooks/useTheme";
 import { useTracker } from "./hooks/useTracker";
 import { addDays, todayKey } from "./lib/format";
 import { DATED_PAGES, PAGES, isTyping, useNavigation, type Page } from "./lib/navigation";
-import { Card, CardBody, CardHeader, SegmentedControl, TabPanel, Tabs } from "./ui";
+import { Card, CardBody, CardHeader, SegmentedControl, TabPanel, Tabs, useToast } from "./ui";
+import { Info } from "lucide-react";
+import { version as APP_VERSION } from "../package.json";
 
 /** Follows the local calendar date; an open "today" view moves on at midnight. */
 function useToday(onRollover: (previous: string, next: string) => void) {
@@ -92,14 +93,18 @@ export default function App() {
     await toggle();
   }, [toggle]);
 
-  const updatePrivacy = useCallback(async (change: () => Promise<PrivacyPolicy>) => {
-    try {
-      setPrivacy(await change());
-      setPrivacyVersion((v) => v + 1);
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  }, []);
+  const toast = useToast();
+  const updatePrivacy = useCallback(
+    async (change: () => Promise<PrivacyPolicy>) => {
+      try {
+        setPrivacy(await change());
+        setPrivacyVersion((v) => v + 1);
+      } catch (e) {
+        toast.error("The privacy change was not saved", errorMessage(e));
+      }
+    },
+    [toast],
+  );
 
   // Keyboard: Ctrl+1…6 pages; on dated pages Alt+←/→ previous/next day and T today.
   useEffect(() => {
@@ -234,19 +239,13 @@ export default function App() {
           ]}
         >
           <TabPanel value="git">
-            <PanelHost>
-              <GitPanel onError={setError} />
-            </PanelHost>
+            <GitPanel onError={setError} />
           </TabPanel>
           <TabPanel value="github">
-            <PanelHost>
-              <GitHubPanel onError={setError} />
-            </PanelHost>
+            <GitHubPanel onError={setError} />
           </TabPanel>
           <TabPanel value="gitlab">
-            <PanelHost>
-              <GitLabPanel onError={setError} />
-            </PanelHost>
+            <GitLabPanel onError={setError} />
           </TabPanel>
         </Tabs>
       );
@@ -269,16 +268,22 @@ export default function App() {
               />
             </CardBody>
           </Card>
-          <section aria-labelledby="privacy-heading">
-            <h2 id="privacy-heading" className="mb-2 text-md font-semibold">
-              Privacy
-            </h2>
-            {privacy && (
-              <PanelHost>
-                <PrivacyPanel policy={privacy} onChange={updatePrivacy} />
-              </PanelHost>
-            )}
-          </section>
+          {privacy && <PrivacyPanel policy={privacy} onChange={updatePrivacy} />}
+          <Card>
+            <CardHeader icon={<Info size={18} />} title="About" description={`Worklog Assistant ${APP_VERSION}`} />
+            <CardBody className="max-w-3xl space-y-2 text-sm text-muted">
+              <p>
+                Your activity stays on this computer, in a local database. Nothing is sent anywhere on its own: GitHub
+                and GitLab are contacted only when you connect them, list or check them, or press Sync now, and only for
+                the repositories and projects you choose. Local Git is read with read-only commands and never uses the
+                network.
+              </p>
+              <p>
+                Nothing is approved without you, and idle time is shown, never judged. Exports are written only where you
+                save them.
+              </p>
+            </CardBody>
+          </Card>
         </div>
       );
       break;
