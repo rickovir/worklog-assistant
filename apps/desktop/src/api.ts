@@ -359,6 +359,68 @@ export interface GitLabSyncSummary {
   overview: GitLabOverview;
 }
 
+// ----- Jira Cloud connection (ADR-0022) ----------------------------------------------
+
+/** How the API token was created: with scopes (recommended) or without. */
+export type JiraTokenKind = "scoped" | "classic";
+
+export interface JiraConnection {
+  /** `your-site.atlassian.net`. */
+  site: string;
+  /** May be empty. */
+  accountName: string;
+  email: string;
+  tokenKind: JiraTokenKind;
+  cloudId: string | null;
+  /** Ticket query (JQL). */
+  query: string;
+  createdAt: string;
+  tokenStored: boolean;
+  tokenError: string | null;
+}
+
+export interface JiraOverview {
+  connection: JiraConnection | null;
+  defaultQuery: string;
+  ticketLimit: number;
+}
+
+export interface JiraEndpointCheck {
+  endpoint: string;
+  purpose: string;
+  allowed: boolean;
+  errorCode: string | null;
+  errorDetail: string | null;
+}
+
+export interface JiraAccess {
+  accountName: string;
+  /** `null` when it could not be read. */
+  timeTracking: boolean | null;
+  endpoints: JiraEndpointCheck[];
+  warnings: string[];
+}
+
+export interface JiraTokenResult {
+  access: JiraAccess;
+  overview: JiraOverview;
+}
+
+export interface JiraTicket {
+  key: string;
+  summary: string;
+  issueType: string | null;
+  status: string | null;
+  parentKey: string | null;
+  parentSummary: string | null;
+}
+
+export interface JiraTickets {
+  tickets: JiraTicket[];
+  /** `false` when the query matches more tickets than are listed. */
+  complete: boolean;
+}
+
 // ----- Projects (ADR-0014) -----------------------------------------------------------
 
 export type AliasKind = "name" | "folder" | "title_keyword";
@@ -710,6 +772,16 @@ export const api = {
   checkGitLabAccess: (sourceId: number, path: string) =>
     invoke<GitLabEndpointCheck[]>("check_gitlab_access", { sourceId, path }),
   syncGitLabNow: (sourceId: number) => invoke<GitLabSyncSummary>("sync_gitlab_now", { sourceId }),
+  getJiraOverview: () => invoke<JiraOverview>("get_jira_overview"),
+  addJiraConnection: (site: string, email: string, token: string, tokenKind: JiraTokenKind, cloudId: string | null) =>
+    invoke<JiraTokenResult>("add_jira_connection", { site, email, token, tokenKind, cloudId }),
+  replaceJiraToken: (token: string, tokenKind: JiraTokenKind, cloudId: string | null) =>
+    invoke<JiraTokenResult>("replace_jira_token", { token, tokenKind, cloudId }),
+  removeJiraConnection: () => invoke<JiraOverview>("remove_jira_connection"),
+  checkJiraAccess: () => invoke<JiraAccess>("check_jira_access"),
+  /** Tickets found by `query`; nothing is saved. */
+  listJiraTickets: (query: string) => invoke<JiraTickets>("list_jira_tickets", { query }),
+  setJiraQuery: (query: string) => invoke<JiraOverview>("set_jira_query", { query }),
   getProjectOverview: () => invoke<ProjectOverview>("get_project_overview"),
   createProject: (name: string, description: string | null) =>
     invoke<ProjectOverview>("create_project", { name, description }),

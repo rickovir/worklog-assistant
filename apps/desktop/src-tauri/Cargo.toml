@@ -36,9 +36,13 @@ worklog-git.workspace = true
 worklog-github.workspace = true
 worklog-gitlab.workspace = true
 worklog-http.workspace = true
+worklog-jira.workspace = true
 worklog-storage.workspace = true
 worklog-tracker.workspace = true
 worklog-windows-monitor.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

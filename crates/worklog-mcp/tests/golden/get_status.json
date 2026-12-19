@@ -3,8 +3,8 @@
   "exportSchemaVersion": "1.1",
   "database": {
     "state": "ready",
-    "schemaVersion": 9,
-    "expectedSchemaVersion": 9,
+    "schemaVersion": 10,
+    "expectedSchemaVersion": 10,
     "message": null
   },
   "timeZone": {

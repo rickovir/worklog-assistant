@@ -20,6 +20,7 @@ worklog-git = { path = "crates/worklog-git" }
 worklog-github = { path = "crates/worklog-github" }
 worklog-gitlab = { path = "crates/worklog-gitlab" }
 worklog-http = { path = "crates/worklog-http" }
+worklog-jira = { path = "crates/worklog-jira" }
 worklog-storage = { path = "crates/worklog-storage" }
 worklog-tracker = { path = "crates/worklog-tracker" }
 worklog-windows-monitor = { path = "crates/worklog-windows-monitor" }

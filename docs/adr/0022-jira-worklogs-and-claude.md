@@ -1,7 +1,7 @@
 # ADR-0022: Jira worklogs from approved entries, drafted by Claude
 
-- Status: Accepted (Stage 13.1 implemented: reading Jira; nothing can write or call Claude
-  yet)
+- Status: Accepted (Stages 13.1 and 13.2 implemented: reading Jira and the connection in
+  Sources; nothing can write or call Claude yet)
 - Date: 2026-12-19
 - Builds on: ADR-0012 (credentials), ADR-0015 (connector structure), ADR-0018 (entries)
 - Amends: ADR-0009 ("all connectors are read-only", "`git.exe` is the only external
@@ -75,6 +75,17 @@ another system. Both are allowed here only within the limits below.
   ticket request.
 - A 401 says the token may have expired. After a successful sign-in with a scoped token, a
   401 is reported as the missing scope instead.
+- The app holds **one** connection (migration 0010). Its row and its token change together
+  inside one write transaction: a failed add leaves neither, a failed replacement puts the
+  earlier token back, and a removal deletes the token first. A token left by a crash while
+  connecting is deleted when the Jira panel opens.
+- A replacement token must belong to the same Atlassian account. It may be of the other
+  kind, so a token without scopes can be exchanged for one with scopes.
+- Connecting runs the access check at once. A missing scope is reported and does not stop
+  the connection; a rejected sign-in stores nothing.
+- Removing the connection keeps the worklog history. Each worklog stores its site, because
+  the link to the connection is cleared.
+- The email address is stored in the database and shown in Sources, but never logged.
 - Ticket lists hold at most 200 tickets and say when there are more. Only summary, type,
   status and parent are requested; descriptions, comments and people are not.
 - Errors are written by the app and never quote Jira's response.
@@ -99,6 +110,8 @@ Stage 11 stops after 11.2. `worklog-mcp` stays as it is, as a library without a 
 - A site reached only through its own domain or on Atlassian's government cloud cannot be
   connected.
 - Jira credentials are not evidence sources, so `orphaned_credentials` skips them; the Jira
-  connection has to clean up its own (Stage 13.2).
+  connection cleans up its own.
+- Schema 10: `worklog-mcp` must be rebuilt together with the app, and an older build of
+  the app refuses the upgraded database.
 - Giving the app to other people needs another look at Claude's terms: this design relies
   on your own login on your own machine.

@@ -69,6 +69,7 @@ any leftover `-wal`/`-shm`. See ADR-0010.
 | 7 | `0007` | Manual project assignments of window activity (ADR-0017); interpretation only |
 | 8 | `0008` | Activity category rules (ADR-0018); configuration only, no existing table altered |
 | 9 | `0009` | Your worklog decisions (ADR-0018): allocations, their slices and evidence references, an append-only audit log; no existing table altered |
+| 10 | `0010` | The Jira connection and worklogs posted to Jira (ADR-0022); no existing table altered |
 
 ## Tables
 
@@ -307,6 +308,20 @@ unchanged; an export with entries (schema 1.1, ADR-0019) only reads these tables
 [Read queries for reports](#read-queries-for-reports)), and the activity, idle, session
 and evidence rows are only read.
 
+## Jira tables (migration 0010)
+
+| Table | Kind | Contents |
+|---|---|---|
+| `jira_connections` | Configuration | The one Jira Cloud connection: `site` (`demo.atlassian.net`), `cloud_id` (required for a token with scopes), `auth_kind` (`scoped`, `classic`), `account_id` and `account_name` as Jira reported them, the account's `email`, `credential_name` (`WorklogAssistant/jira/<site>`, unique), never the token (ADR-0012), the ticket query `jql` (1–2000 characters) and `created_at`. The storage layer allows one row. |
+| `jira_worklogs` | Decision + sync metadata | One worklog sent to Jira: `connection_id` (`ON DELETE SET NULL`, so worklogs outlive the connection), `site` (says where it is once the connection is gone), `post_id` (random, unique, also stored in Jira), `issue_key`, `local_date`, `started` (text as sent, with its UTC offset), `seconds`, `comment`, `state` (`pending`, `posted`, `failed`, `unknown`, `removed`), `worklog_id` (Jira's; required when posted), `http_status`, `created_at`, `updated_at`. Indexes on `connection_id` and `local_date`. |
+| `jira_worklog_entries` | Decision | The approved entries a worklog covers: `jira_worklog_id` (`ON DELETE CASCADE`), `allocation_id` (no foreign key, as for slices; ids are never reused) and `entry_updated_at`, the entry's `updated_at` when it was sent. Primary key on the pair, `WITHOUT ROWID`; index on `allocation_id`. |
+
+The connection's row and its token change together in one write transaction
+(`jira.rs`): a failure while adding deletes the new token, a failure while replacing puts
+the earlier one back, and removing deletes the token first. Nothing writes
+`jira_worklogs` yet; that and its state rules come with posting (Stage 13.6). Tickets are
+never stored, and neither the JSON export nor `worklog-mcp` reads these tables.
+
 ## Invariants
 
 Enforced by constraints (C) or by the tracker and its tests (T):
@@ -385,7 +400,7 @@ reads, in **one** read transaction, for the resolved day windows of an export:
 | Projects | Every project: id, name, archived (never the description); the exporter writes only those an exported entry uses |
 
 Nothing is written, and on a read-only connection nothing can be. No schema change:
-the schema stays at version 9. Measured in a release build: 31 days of 5,000 rows and
+the schema stayed at version 9. Measured in a release build: 31 days of 5,000 rows and
 10 approved entries each (155,000 rows) read in about 0.33 s.
 
 ## Inspecting the database

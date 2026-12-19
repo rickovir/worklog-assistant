@@ -10,6 +10,7 @@ mod error;
 mod git;
 mod github;
 mod gitlab;
+mod jira;
 mod projects;
 mod review;
 mod state;
@@ -84,6 +85,13 @@ pub fn run() {
             gitlab::set_gitlab_project_selected,
             gitlab::check_gitlab_access,
             gitlab::sync_gitlab_now,
+            jira::get_jira_overview,
+            jira::add_jira_connection,
+            jira::replace_jira_token,
+            jira::remove_jira_connection,
+            jira::check_jira_access,
+            jira::list_jira_tickets,
+            jira::set_jira_query,
             projects::get_project_overview,
             projects::create_project,
             projects::update_project,

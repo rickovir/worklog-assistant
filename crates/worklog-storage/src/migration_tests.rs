@@ -181,9 +181,9 @@ fn files_in(dir: &Path) -> Vec<String> {
 }
 
 #[test]
-fn schema_version_is_nine() {
-    assert_eq!(SCHEMA_VERSION, 9);
-    assert_eq!(MIGRATIONS.len(), 9);
+fn schema_version_is_ten() {
+    assert_eq!(SCHEMA_VERSION, 10);
+    assert_eq!(MIGRATIONS.len(), 10);
 }
 
 #[test]
@@ -742,6 +742,9 @@ fn a_v7_database_upgrades_to_the_latest_version_with_every_row_unchanged() {
         "allocation_slices",
         "allocation_evidence",
         "allocation_events",
+        "jira_connections",
+        "jira_worklogs",
+        "jira_worklog_entries",
     ] {
         let added = after.iter().position(|(t, _)| t == table).unwrap();
         assert!(after.remove(added).1.is_empty(), "{table} starts empty");
@@ -749,5 +752,64 @@ fn a_v7_database_upgrades_to_the_latest_version_with_every_row_unchanged() {
     assert_eq!(after, before, "every existing row is unchanged");
     let backup = backup_path(&db, "");
     assert_eq!(version(&raw(&backup)), 7);
+    assert_eq!(all_rows(&raw(&backup)), before);
+}
+
+#[test]
+fn a_v9_database_gains_the_jira_tables_and_nothing_else_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("worklog.db");
+    create_v1_database(&db);
+    {
+        let options = StoreOptions::default();
+        let mut conn = connection::open(&db, OpenMode::ReadWriteMigrate, options).unwrap();
+        assert_eq!(
+            migrate_with(&mut conn, options, &MIGRATIONS[..9]).unwrap(),
+            [2, 3, 4, 5, 6, 7, 8, 9]
+        );
+        conn.execute_batch(
+            "INSERT INTO projects (id, name, description, created_at, updated_at)
+                 VALUES (1, 'Alpha', NULL, 0, 0);
+             INSERT INTO evidence_sources (provider, instance, base_url, account_user_id,
+                 account_login, credential_name, created_at)
+                 VALUES ('github', 'github.com', NULL, 42, 'me',
+                         'WorklogAssistant/github/github.com', 0);
+             INSERT INTO allocations (id, local_date, time_zone, utc_offset_minutes, project_id,
+                 category, note, status, origin, basis, engine_version, created_at, updated_at,
+                 approved_at)
+                 VALUES (18, '2026-12-08', 'Asia/Jakarta', 420, 1, 'development', 'Überprüfung',
+                         'approved', 'manual', '{}', 1, 5, 6, 6),
+                        (19, '2026-12-08', 'Asia/Jakarta', 420, NULL, NULL, NULL,
+                         'draft', 'manual', '{}', 1, 5, 5, NULL);
+             INSERT INTO allocation_slices (allocation_id, source_kind, source_id, start_ms, end_ms)
+                 VALUES (18, 'activity', 1, 1, 2), (19, 'idle', 1, 3, 4);
+             INSERT INTO allocation_evidence (allocation_id, evidence_uid) VALUES (18, 'uid');
+             INSERT INTO allocation_events (allocation_id, at, action) VALUES (18, 5, 'create');",
+        )
+        .unwrap();
+    }
+    let before = all_rows(&raw(&db));
+    let schema_before = full_schema(&raw(&db));
+    let jira_tables = ["jira_connections", "jira_worklog_entries", "jira_worklogs"];
+
+    drop(open(&db).unwrap());
+
+    let conn = raw(&db);
+    assert_eq!(version(&conn), SCHEMA_VERSION);
+    let (added, kept): (Vec<_>, Vec<_>) = all_rows(&conn)
+        .into_iter()
+        .partition(|(table, _)| table.starts_with("jira_"));
+    assert_eq!(kept, before, "every existing row is unchanged");
+    assert_eq!(
+        added,
+        jira_tables.map(|table| (table.to_owned(), Vec::new())),
+        "three new, empty tables"
+    );
+    let schema_after = full_schema(&conn);
+    for object in &schema_before {
+        assert!(schema_after.contains(object), "{object:?} is unchanged");
+    }
+    let backup = backup_path(&db, "");
+    assert_eq!(version(&raw(&backup)), 9);
     assert_eq!(all_rows(&raw(&backup)), before);
 }

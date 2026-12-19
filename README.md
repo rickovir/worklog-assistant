@@ -19,7 +19,8 @@ dark theme, or the one you choose in Settings:
   to edit, split, merge and approve.
 - **Activity**: window activity by project, and time by category from your rules.
 - **Projects**: projects with their repositories and aliases, and category rules.
-- **Sources**: Local Git, GitHub and GitLab Self-Managed.
+- **Sources**: Local Git, GitHub, GitLab Self-Managed, and a Jira Cloud site (reading your
+  tickets only, for now; ADR-0022).
 - **Settings**: theme, privacy rules and About.
 
 Today, Review and Activity show one day: navigate with previous/next (Alt+Left/Right),

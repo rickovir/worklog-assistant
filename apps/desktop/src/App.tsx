@@ -13,6 +13,7 @@ import { ExportDialog } from "./components/ExportDialog";
 import { GitHubPanel } from "./components/GitHubPanel";
 import { GitLabPanel } from "./components/GitLabPanel";
 import { GitPanel } from "./components/GitPanel";
+import { JiraPanel } from "./components/JiraPanel";
 import { Notices } from "./components/Notices";
 import { PrivacyPanel } from "./components/PrivacyPanel";
 import { ProjectsPanel } from "./components/ProjectsPanel";
@@ -62,7 +63,7 @@ export default function App() {
   const [privacyVersion, setPrivacyVersion] = useState(0);
   const [exportOpen, setExportOpen] = useState(false);
   const [projectsTab, setProjectsTab] = useState<"projects" | "categories">("projects");
-  const [sourcesTab, setSourcesTab] = useState<"git" | "github" | "gitlab">("git");
+  const [sourcesTab, setSourcesTab] = useState<"git" | "github" | "gitlab" | "jira">("git");
   const [rulePrefill, setRulePrefill] = useState<RulePrefill | null>(null);
 
   const { status, running, busy, toggle } = useTracker(setError);
@@ -236,6 +237,7 @@ export default function App() {
             { value: "git", label: "Local Git" },
             { value: "github", label: "GitHub" },
             { value: "gitlab", label: "GitLab Self-Managed" },
+            { value: "jira", label: "Jira" },
           ]}
         >
           <TabPanel value="git">
@@ -246,6 +248,9 @@ export default function App() {
           </TabPanel>
           <TabPanel value="gitlab">
             <GitLabPanel onError={setError} />
+          </TabPanel>
+          <TabPanel value="jira">
+            <JiraPanel onError={setError} />
           </TabPanel>
         </Tabs>
       );
@@ -275,7 +280,8 @@ export default function App() {
               <p>
                 Your activity stays on this computer, in a local database. Nothing is sent anywhere on its own: GitHub
                 and GitLab are contacted only when you connect them, list or check them, or press Sync now, and only for
-                the repositories and projects you choose. Local Git is read with read-only commands and never uses the
+                the repositories and projects you choose. Jira is contacted only when you connect it, check access or
+                show your tickets, and is only read. Local Git is read with read-only commands and never uses the
                 network.
               </p>
               <p>

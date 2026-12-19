@@ -1,7 +1,9 @@
 # Worklog Assistant – Phase 6 Stage 13 (draft and post Jira worklogs) proposal
 
 - Status: Approved. Decisions A–J in §12 as recommended, on 2026-12-19. Stage 13.1
-  implemented (ADR-0022, `WriteClient`, `worklog-jira` reading only); 13.2 next.
+  implemented (ADR-0022, `WriteClient`, `worklog-jira` reading only). Stage 13.2
+  implemented (migration 0010, Jira connection commands, Sources panel), tested with fakes
+  only: the last list in §13 is still open. 13.3 next.
 - Date: 2026-12-18
 - Scope: from your **approved entries** to **Jira worklogs** without leaving the app. The
   app fetches your Jira tickets, Claude matches entries to tickets and writes the
@@ -252,9 +254,9 @@ Migration **0010**, new tables only:
 ```
 jira_connections     id, site, cloud_id, auth_kind (scoped | classic), account_id,
                      account_name, email, credential_name UNIQUE, jql, created_at
-jira_worklogs        id, connection_id, post_id UNIQUE, issue_key, local_date, started,
-                     seconds, comment, state, worklog_id, http_status, created_at,
-                     updated_at
+jira_worklogs        id, connection_id, site, post_id UNIQUE, issue_key, local_date,
+                     started, seconds, comment, state, worklog_id, http_status,
+                     created_at, updated_at
 jira_worklog_entries jira_worklog_id, allocation_id, entry_updated_at
 ```
 
@@ -264,7 +266,8 @@ jira_worklog_entries jira_worklog_id, allocation_id, entry_updated_at
   reused. Entry tables do not change.
 - If you reopen or edit an entry after posting, Review shows "changed since it was logged
   to Jira". The app does not update the Jira worklog by itself.
-- Removing the connection deletes the token and keeps the history.
+- Removing the connection deletes the token and keeps the history. `connection_id` is then
+  empty, so each worklog also keeps its `site` (added in 13.2).
 - The plan itself is not stored. Closing the dialog discards it.
 
 `worklog-mcp` refuses a database newer than itself, so it is rebuilt with this version and

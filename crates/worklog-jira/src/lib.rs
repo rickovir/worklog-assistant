@@ -32,6 +32,7 @@ pub use connect::{
 pub use error::JiraError;
 pub use site::{AccountEmail, CloudId, GATEWAY, JiraEndpoint, JiraSite, TokenKind};
 pub use tickets::{
-    DEFAULT_QUERY, MAX_TICKETS, Ticket, TicketList, TicketParent, find_ticket, list_tickets,
+    DEFAULT_QUERY, MAX_TICKETS, Ticket, TicketList, TicketParent, check_query, find_ticket,
+    list_tickets,
 };
 pub use worklog_http::{SystemWaiter, WaitPolicy, Waiter};

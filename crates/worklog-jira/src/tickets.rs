@@ -72,12 +72,12 @@ pub struct TicketList {
     pub complete: bool,
 }
 
-/// The path of one search page.
-pub(crate) fn search_path(
-    query: &str,
-    max_results: usize,
-    page_token: Option<&str>,
-) -> Result<String, JiraError> {
+/// Checks a ticket query without asking Jira, and returns it trimmed.
+///
+/// # Errors
+/// [`JiraError::InvalidQuery`] when it is empty or too long. Whether it is valid JQL only
+/// Jira can tell.
+pub fn check_query(query: &str) -> Result<&str, JiraError> {
     let query = query.trim();
     if query.is_empty() {
         return Err(JiraError::InvalidQuery {
@@ -89,6 +89,16 @@ pub(crate) fn search_path(
             reason: "it is too long (2,000 characters at most)",
         });
     }
+    Ok(query)
+}
+
+/// The path of one search page.
+pub(crate) fn search_path(
+    query: &str,
+    max_results: usize,
+    page_token: Option<&str>,
+) -> Result<String, JiraError> {
+    let query = check_query(query)?;
     let mut path = format!(
         "/rest/api/3/search/jql?jql={}&fields={FIELDS}&maxResults={max_results}",
         encode_query(query)

@@ -14,6 +14,11 @@ import type {
   GitHubOverview,
   GitLabOverview,
   GitOverview,
+  JiraAccess,
+  JiraOverview,
+  JiraTicket,
+  JiraTickets,
+  JiraTokenKind,
   PrivacyPolicy,
   ProjectOverview,
   Suggestion,
@@ -455,6 +460,96 @@ const gitlab: GitLabOverview = {
   storeOwnBodies: false,
 };
 
+// Jira starts unconnected. Made-up triggers for what cannot be shown otherwise:
+//   site "unknown…"  the cloud ID is not found (unless it is entered by hand)
+//   token "expired"  401;  token "noscope"  no read:jira-work
+//   token "missing"  connects, and the token is then gone from the Credential Manager
+//   query with "none" no tickets;  "many" over the limit;  "broken" refused by Jira
+
+const JIRA_QUERY =
+  "assignee = currentUser() AND (statusCategory != Done OR updated >= -31d) ORDER BY updated DESC";
+
+let jira: JiraOverview = { connection: null, defaultQuery: JIRA_QUERY, ticketLimit: 200 };
+let jiraToken = "";
+
+function jiraError(message: string): never {
+  throw { kind: "invalid_input", message };
+}
+
+function jiraAccess(): JiraAccess {
+  const noScope = jiraToken === "noscope";
+  const scopeError = "the token is missing the scope read:jira-work. Create a token that has it and replace this one.";
+  const check = (endpoint: string, purpose: string, allowed: boolean) => ({
+    endpoint, purpose, allowed, errorCode: allowed ? null : "missing_scope", errorDetail: allowed ? null : scopeError,
+  });
+  const endpoints = [
+    check("GET /rest/api/3/myself", "who the token belongs to", true),
+    check("GET /rest/api/3/configuration", "whether time tracking is on", true),
+    check("GET /rest/api/3/search/jql", "your tickets", !noScope),
+  ];
+  if (!noScope) endpoints.push(check("GET /rest/api/3/issue/{key}", "a ticket that is not in the list", true));
+  return {
+    accountName: "Dev User",
+    timeTracking: true,
+    endpoints,
+    warnings:
+      jira.connection?.tokenKind === "classic"
+        ? ["This token has no scopes: it can do everything your Jira account can. A token with scopes is safer."]
+        : [],
+  };
+}
+
+function jiraSaveToken(args: Record<string, unknown>, site: string, email: string, query: string) {
+  const tokenKind = args.tokenKind as JiraTokenKind;
+  const cloudId = (args.cloudId as string | null)?.trim() || null;
+  if (tokenKind === "scoped" && !cloudId && site.startsWith("unknown")) {
+    jiraError(
+      "the cloud ID of this site could not be found. Check the site address, or copy the ID from admin.atlassian.com (Apps > Sites; it follows /s/ in the address bar).",
+    );
+  }
+  const token = String(args.token).trim();
+  if (token === "expired") {
+    jiraError(
+      "Jira rejected the sign-in (401). The token may have expired (tokens last at most 365 days); replace it. Also check the email address, and whether the token was created with scopes: if so it needs read:jira-user and read:jira-work.",
+    );
+  }
+  jiraToken = token;
+  jira = {
+    ...jira,
+    connection: {
+      site, accountName: "Dev User", email, tokenKind, query,
+      cloudId: tokenKind === "scoped" ? (cloudId ?? "11223344-a1b2-3b33-c444-def123456789") : null,
+      createdAt: jira.connection?.createdAt ?? new Date().toISOString(), tokenStored: token !== "missing", tokenError: null,
+    },
+  };
+  return { access: jiraAccess(), overview: jira };
+}
+
+const JIRA_TICKETS: JiraTicket[] = [
+  { key: "DEMO-12", summary: "Cart total is rounded twice", issueType: "Bug", status: "In Progress", parentKey: "DEMO-1", parentSummary: "Checkout" },
+  { key: "DEMO-19", summary: "Show approved entries in the JSON export, with notes, categories and the time that was added by hand", issueType: "Story", status: "In Review", parentKey: "DEMO-4", parentSummary: "Reporting" },
+  { key: "DEMO-23", summary: "Review the onboarding guide", issueType: "Task", status: "To Do", parentKey: null, parentSummary: null },
+  { key: "OPS-7", summary: "Renew certificates", issueType: null, status: "Done", parentKey: null, parentSummary: null },
+];
+
+function jiraTickets(query: string): JiraTickets {
+  if (!query.trim()) jiraError("the ticket query cannot be used: it is empty");
+  if (query.includes("broken")) {
+    jiraError("Jira did not accept the ticket query (400). Try it in Jira's own issue search and correct it.");
+  }
+  if (jiraToken === "noscope") {
+    jiraError("the token is missing the scope read:jira-work. Create a token that has it and replace this one.");
+  }
+  if (query.includes("none")) return { tickets: [], complete: true };
+  if (query.includes("many")) {
+    return {
+      tickets: Array.from({ length: 200 }, (_, i) => ({ ...JIRA_TICKETS[i % 4], key: `DEMO-${400 - i}` })),
+      complete: false,
+    };
+  }
+  return { tickets: JIRA_TICKETS, complete: true };
+}
+
 // ----- dispatch -----------------------------------------------------------------------
 
 function handle(cmd: string, args: Args): unknown {
@@ -525,6 +620,27 @@ function handle(cmd: string, args: Args): unknown {
       return github;
     case "get_gitlab_overview":
       return gitlab;
+    case "get_jira_overview":
+      return jira;
+    case "add_jira_connection": {
+      const site = String(args!.site).trim().toLowerCase().replace(/^https:\/\//, "").split("/")[0];
+      if (!site.endsWith(".atlassian.net")) {
+        jiraError("the Jira site address cannot be used: enter the address that ends in .atlassian.net");
+      }
+      return jiraSaveToken(args!, site, String(args!.email).trim(), JIRA_QUERY);
+    }
+    case "replace_jira_token":
+      return jiraSaveToken(args!, jira.connection!.site, jira.connection!.email, jira.connection!.query);
+    case "remove_jira_connection":
+      jira = { ...jira, connection: null };
+      return jira;
+    case "check_jira_access":
+      return jiraAccess();
+    case "list_jira_tickets":
+      return jiraTickets(String(args!.query));
+    case "set_jira_query":
+      jira = { ...jira, connection: { ...jira.connection!, query: String(args!.query).trim() } };
+      return jira;
     case "export_json":
       return {
         path: "C:\\Users\\dev\\Documents\\worklog.json", bytes: 18_432, dayCount: 1, sessionCount: 2, activityCount: 120,

@@ -566,6 +566,53 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     CREATE TRIGGER allocation_events_no_delete BEFORE DELETE ON allocation_events
     BEGIN SELECT RAISE(ABORT, 'allocation_events is append-only'); END;
     ",
+    // 0010: the Jira connection and the worklogs posted through it (ADR-0022). New tables
+    // only. Worklogs outlive the connection: removing it clears `connection_id`, and
+    // `site` still says where they are. Allocation ids have no foreign key, like slices.
+    "
+    CREATE TABLE jira_connections (
+        id              INTEGER PRIMARY KEY,
+        site            TEXT    NOT NULL CHECK (length(site) BETWEEN 1 AND 253),
+        cloud_id        TEXT CHECK (cloud_id IS NULL OR length(cloud_id) BETWEEN 1 AND 64),
+        auth_kind       TEXT    NOT NULL CHECK (auth_kind IN ('scoped', 'classic')),
+        account_id      TEXT    NOT NULL CHECK (length(account_id) > 0),
+        account_name    TEXT    NOT NULL,
+        email           TEXT    NOT NULL CHECK (length(email) BETWEEN 1 AND 254),
+        credential_name TEXT    NOT NULL UNIQUE
+            CHECK (credential_name LIKE 'WorklogAssistant/jira/%'),
+        jql             TEXT    NOT NULL CHECK (length(jql) BETWEEN 1 AND 2000),
+        created_at      INTEGER NOT NULL,
+        CHECK (auth_kind = 'classic' OR cloud_id IS NOT NULL)
+    );
+    CREATE TABLE jira_worklogs (
+        id            INTEGER PRIMARY KEY,
+        connection_id INTEGER REFERENCES jira_connections (id) ON DELETE SET NULL,
+        site          TEXT    NOT NULL CHECK (length(site) BETWEEN 1 AND 253),
+        post_id       TEXT    NOT NULL UNIQUE CHECK (length(post_id) > 0),
+        issue_key     TEXT    NOT NULL CHECK (length(issue_key) > 0),
+        local_date    TEXT    NOT NULL
+            CHECK (local_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+        started       TEXT    NOT NULL CHECK (length(started) > 0),
+        seconds       INTEGER NOT NULL CHECK (seconds > 0),
+        comment       TEXT    NOT NULL,
+        state         TEXT    NOT NULL CHECK (state IN ('pending', 'posted', 'failed',
+                          'unknown', 'removed')),
+        worklog_id    TEXT,
+        http_status   INTEGER,
+        created_at    INTEGER NOT NULL,
+        updated_at    INTEGER NOT NULL,
+        CHECK (state <> 'posted' OR worklog_id IS NOT NULL)
+    );
+    CREATE INDEX ix_jira_worklogs_connection ON jira_worklogs (connection_id);
+    CREATE INDEX ix_jira_worklogs_date ON jira_worklogs (local_date);
+    CREATE TABLE jira_worklog_entries (
+        jira_worklog_id  INTEGER NOT NULL REFERENCES jira_worklogs (id) ON DELETE CASCADE,
+        allocation_id    INTEGER NOT NULL,
+        entry_updated_at INTEGER NOT NULL,
+        PRIMARY KEY (jira_worklog_id, allocation_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX ix_jira_worklog_entries_allocation ON jira_worklog_entries (allocation_id);
+    ",
 ];
 
 /// Tables created by migration 0001. Migrations 0002 and later never alter them.
