@@ -124,14 +124,14 @@ struct EnteredToken {
 }
 
 /// What the work needs from outside, so tests can replace it.
-struct Outside<'a> {
-    http: &'a dyn HttpClient,
-    waiter: &'a dyn Waiter,
-    credentials: &'a mut dyn CredentialStore,
+pub(crate) struct Outside<'a> {
+    pub(crate) http: &'a dyn HttpClient,
+    pub(crate) waiter: &'a dyn Waiter,
+    pub(crate) credentials: &'a mut dyn CredentialStore,
 }
 
 /// Runs `work` with the real Jira and Credential Manager.
-fn with_outside<T>(work: impl FnOnce(&mut Outside<'_>) -> T) -> T {
+pub(crate) fn with_outside<T>(work: impl FnOnce(&mut Outside<'_>) -> T) -> T {
     work(&mut Outside {
         http: &UreqClient::default(),
         waiter: &SystemWaiter,
@@ -364,7 +364,7 @@ fn remove(db: &Path, outside: &mut Outside<'_>) -> Result<JiraOverview, CommandE
 }
 
 /// Runs `work` with a client for the stored connection. The database is closed first.
-fn with_connection<T>(
+pub(crate) fn with_connection<T>(
     db: &Path,
     outside: &Outside<'_>,
     work: impl FnOnce(&JiraApi<'_>, &str) -> Result<T, JiraError>,

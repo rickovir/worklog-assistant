@@ -40,6 +40,8 @@ function CloseButton() {
   );
 }
 
+const DIALOG_WIDTH = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl", xl: "max-w-4xl" };
+
 export function Dialog({
   open,
   onOpenChange,
@@ -57,7 +59,7 @@ export function Dialog({
   children?: ReactNode;
   /** Buttons, right-aligned; the primary action last. */
   footer?: ReactNode;
-  width?: "sm" | "md" | "lg";
+  width?: "sm" | "md" | "lg" | "xl";
 }) {
   const returnFocus = useReturnFocus();
   return (
@@ -69,7 +71,7 @@ export function Dialog({
           className={cx(
             "fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col",
             "animate-wl-pop-in rounded-dialog border border-subtle bg-surface shadow-pop focus:outline-none",
-            width === "sm" ? "max-w-sm" : width === "md" ? "max-w-lg" : "max-w-2xl",
+            DIALOG_WIDTH[width],
           )}
           {...(description ? {} : { "aria-describedby": undefined })}
         >

@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use worklog_core::{TrackerConfig, TrackingSession};
 use worklog_tracker::TrackerHandle;
 
+use crate::drafting::Drafting;
+
 /// State managed by Tauri. Command handlers open their own short-lived database
 /// connections; the tracker thread owns its own (ADR-0003).
 #[derive(Debug)]
@@ -24,6 +26,8 @@ pub struct AppState {
     pub github_sync: Arc<Mutex<()>>,
     /// Held while a GitLab sync runs (or a connection is removed), one at a time.
     pub gitlab_sync: Arc<Mutex<()>>,
+    /// The worklog draft open in the Log to Jira dialog, in memory only.
+    pub drafting: Arc<Drafting>,
 }
 
 impl AppState {

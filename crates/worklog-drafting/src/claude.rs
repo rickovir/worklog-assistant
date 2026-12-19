@@ -572,16 +572,34 @@ impl ClaudeRuns {
         input: &ClaudeInput,
         model: &ClaudeModel,
     ) -> Result<Plan, ClaudeError> {
+        self.draft_with(|| Ok((claude.clone(), model.clone())), input)
+    }
+
+    /// Like [`Self::draft`], with the program and model from `find`. The draft counts as
+    /// being made from before `find` starts, so cancelling while the program is still
+    /// being looked for also sends nothing.
+    ///
+    /// # Errors
+    /// Those of [`Self::draft`] and of `find`, which is not called when busy.
+    pub fn draft_with<E: From<ClaudeError>>(
+        &self,
+        find: impl FnOnce() -> Result<(Claude, ClaudeModel), E>,
+        input: &ClaudeInput,
+    ) -> Result<Plan, E> {
         let cancel = Arc::new(AtomicBool::new(false));
         {
             let mut current = self.lock();
             if current.is_some() {
-                return Err(ClaudeError::Busy);
+                return Err(ClaudeError::Busy.into());
             }
             *current = Some(Arc::clone(&cancel));
         }
         let _slot = Slot(self);
-        claude.draft(input, model, &cancel)
+        let (claude, model) = find()?;
+        if cancel.load(Ordering::Acquire) {
+            return Err(ClaudeError::Cancelled.into());
+        }
+        Ok(claude.draft(input, &model, &cancel)?)
     }
 
     /// Ends the draft being made, with everything it started. `false` when there is none.

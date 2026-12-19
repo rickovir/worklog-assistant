@@ -98,7 +98,7 @@ export function ClaudeSettings() {
       <CardHeader
         icon={<Bot size={18} />}
         title="Claude"
-        description="For drafting Jira worklogs with the Claude Code program on this computer and your own login. Drafting itself comes in a later version; for now this only checks that Claude Code is ready."
+        description="For drafting Jira worklogs with the Claude Code program on this computer and your own login. This page only checks that Claude Code is ready; you start a draft on the Review page with Log to Jira."
         actions={
           <Button
             size="sm"

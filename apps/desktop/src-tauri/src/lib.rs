@@ -95,6 +95,13 @@ pub fn run() {
             jira::set_jira_query,
             drafting::get_claude_overview,
             drafting::set_claude_settings,
+            drafting::prepare_worklog_draft,
+            drafting::set_draft_titles,
+            drafting::draft_with_claude,
+            drafting::cancel_claude_draft,
+            drafting::draft_without_claude,
+            drafting::assign_draft_entries,
+            drafting::close_worklog_draft,
             projects::get_project_overview,
             projects::create_project,
             projects::update_project,
@@ -172,6 +179,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         git_sync: Arc::new(Mutex::new(())),
         github_sync: Arc::new(Mutex::new(())),
         gitlab_sync: Arc::new(Mutex::new(())),
+        drafting: Arc::default(),
     });
     Ok(())
 }

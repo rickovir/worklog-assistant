@@ -16,13 +16,13 @@ dark theme, or the one you choose in Settings:
   sessions (interrupted ones flagged), time per application, the active/idle split, a
   timeline per session with sleep gaps, and how much of the day is left to review.
 - **Review**: suggested entries to accept or reject, and your draft and approved entries
-  to edit, split, merge and approve.
+  to edit, split, merge and approve. **Log to Jira…** drafts worklogs from approved entries.
 - **Activity**: window activity by project, and time by category from your rules.
 - **Projects**: projects with their repositories and aliases, and category rules.
 - **Sources**: Local Git, GitHub, GitLab Self-Managed, and a Jira Cloud site (reading your
   tickets only, for now; ADR-0022).
 - **Settings**: theme, privacy rules, Claude Code (whether it is installed and signed in, its
-  path and the model; drafting itself comes later, ADR-0022) and About.
+  path and the model; ADR-0022) and About.
 
 Today, Review and Activity show one day: navigate with previous/next (Alt+Left/Right),
 Today (T) or the date picker. Day boundaries and all totals are computed in Rust
@@ -48,6 +48,15 @@ approved entries it backs, so an AI can write worklog descriptions that match th
 Events never carry a duration, and the file never contains URLs, the server address,
 descriptions or comment text, file paths, full SHAs or other people.
 `docs/schema/activity-export-v1.md` covers 1.0, 1.1 (ADR-0019) and 1.2 (ADR-0020).
+
+**Log to Jira…** (on the Review page) turns the approved entries of a day, or of up to 31
+days, into one worklog per ticket per day (ADR-0022). The app fetches your tickets, shows
+the exact text for Claude, and sends it only when you press **Draft with Claude**; your own
+Claude Code login is used. You can also go on without Claude and choose the tickets
+yourself. Claude proposes tickets and comments; dates, start times and durations always
+come from your entries. Commit and request titles are sent only with **Include development
+titles** (off by default, remembered). The draft ends with the review, is kept in memory
+only and is gone when you close it. **Nothing is posted to Jira yet.**
 
 ## Layout
 

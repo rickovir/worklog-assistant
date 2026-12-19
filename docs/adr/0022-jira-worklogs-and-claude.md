@@ -1,8 +1,8 @@
 # ADR-0022: Jira worklogs from approved entries, drafted by Claude
 
-- Status: Accepted (Stages 13.1 to 13.4 implemented: reading Jira, the connection in
-  Sources, the drafting rules and the Claude runner with its settings; the app cannot
-  start a draft or write to Jira yet)
+- Status: Accepted (Stages 13.1 to 13.5 implemented: reading Jira, the connection in
+  Sources, the drafting rules, the Claude runner with its settings and the Log to Jira
+  dialog up to the review; the app cannot write to Jira yet)
 - Date: 2026-12-19
 - Builds on: ADR-0012 (credentials), ADR-0015 (connector structure), ADR-0018 (entries)
 - Amends: ADR-0009 ("all connectors are read-only", "`git.exe` is the only external
@@ -140,6 +140,29 @@ another system. Both are allowed here only within the limits below.
   entry from another zone the stored offset is used; on a daylight-saving day there the
   clock time can be an hour off, but the instant is always exact.
 
+### The Log to Jira dialog
+
+- **What you see is what is sent.** Preparing a draft writes the JSON once, and the dialog
+  shows that text. Drafting names it by an id and sends those same bytes. Switching the
+  development titles writes a new text under a new id, and an old id is refused.
+- The entries, the tickets and the draft live in memory only, for one draft at a time, and
+  are dropped when the dialog closes. Neither Claude's plan nor the ticket list is stored.
+- No database connection is open during a Jira request or a Claude run. Jira is not asked
+  when the range has no approved entries.
+- Tickets named by your work but missing from the list are fetched by key. One that Jira
+  does not show to your account is reported and the draft goes on; any other failure stops
+  it. A ticket that was **moved** is listed under its new key, and the old key in your work
+  counts as the new one, so it still decides.
+- **Cancelling counts from the click**, also while the app is still looking for
+  `claude.exe` or asking for its login: then nothing is sent. Going on without Claude or
+  closing the dialog ends a run too, and an answer that arrives later is ignored.
+- The first draft with Claude needs a tick that you may send this work data. The tick and
+  the titles switch are remembered on this machine in the web view's storage, like the
+  switch of the export; they are preferences, and the click is what sends.
+- A ticket is chosen in a list that opens, not in a native select: there, an arrow key
+  would already move entries and merge rows.
+- Logs hold counts and durations only.
+
 ### Never posting twice
 
 A worklog is saved before it is sent. After a timeout, a lost connection or a 5xx its state
@@ -152,8 +175,8 @@ Stage 11 stops after 11.2. `worklog-mcp` stays as it is, as a library without a 
 
 ## Consequences
 
-- Work data leaves the machine in two new ways, to Anthropic and to Jira, each time
-  because you asked for it.
+- Work data leaves the machine in two new ways, to Anthropic and (from Stage 13.6) to
+  Jira, each time because you asked for it.
 - `worklog-jira` reads only until Stage 13.6; a test in the crate enforces this and must be
   changed deliberately then.
 - A site reached only through its own domain or on Atlassian's government cloud cannot be

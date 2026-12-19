@@ -5,7 +5,7 @@
 // DayReviewEntries. Nothing is approved without you, idle time is never treated as
 // unproductive, and recorded activity and the dashboard never change.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Download, Info, RefreshCw, Sparkles, X } from "lucide-react";
+import { Check, Download, Info, RefreshCw, Sparkles, Ticket, X } from "lucide-react";
 import {
   api,
   errorMessage,
@@ -488,11 +488,13 @@ export function DayReviewPanel({
   refreshKey,
   onError,
   onExport,
+  onLogToJira,
 }: {
   date: string;
   refreshKey: string;
   onError: (message: string) => void;
   onExport: () => void;
+  onLogToJira: () => void;
 }) {
   const toast = useToast();
   const [review, setReview] = useState<DayReview | null>(null);
@@ -574,6 +576,9 @@ export function DayReviewPanel({
       </Button>
       <Button size="sm" icon={<Download size={14} />} onClick={onExport}>
         Export…
+      </Button>
+      <Button size="sm" icon={<Ticket size={14} />} onClick={onLogToJira}>
+        Log to Jira…
       </Button>
     </div>
   );

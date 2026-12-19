@@ -14,6 +14,7 @@ import { GitHubPanel } from "./components/GitHubPanel";
 import { GitLabPanel } from "./components/GitLabPanel";
 import { GitPanel } from "./components/GitPanel";
 import { JiraPanel } from "./components/JiraPanel";
+import { LogToJiraDialog } from "./components/LogToJiraDialog";
 import { Notices } from "./components/Notices";
 import { ClaudeSettings } from "./components/ClaudeSettings";
 import { PrivacyPanel } from "./components/PrivacyPanel";
@@ -63,6 +64,7 @@ export default function App() {
   const [privacy, setPrivacy] = useState<PrivacyPolicy | null>(null);
   const [privacyVersion, setPrivacyVersion] = useState(0);
   const [exportOpen, setExportOpen] = useState(false);
+  const [logToJiraOpen, setLogToJiraOpen] = useState(false);
   const [projectsTab, setProjectsTab] = useState<"projects" | "categories">("projects");
   const [sourcesTab, setSourcesTab] = useState<"git" | "github" | "gitlab" | "jira">("git");
   const [rulePrefill, setRulePrefill] = useState<RulePrefill | null>(null);
@@ -189,7 +191,13 @@ export default function App() {
       break;
     case "review":
       content = (
-        <DayReviewPanel date={date} refreshKey={refreshKey} onError={setError} onExport={() => setExportOpen(true)} />
+        <DayReviewPanel
+          date={date}
+          refreshKey={refreshKey}
+          onError={setError}
+          onExport={() => setExportOpen(true)}
+          onLogToJira={() => setLogToJiraOpen(true)}
+        />
       );
       break;
     case "activity":
@@ -282,10 +290,11 @@ export default function App() {
               <p>
                 Your activity stays on this computer, in a local database. Nothing is sent anywhere on its own: GitHub
                 and GitLab are contacted only when you connect them, list or check them, or press Sync now, and only for
-                the repositories and projects you choose. Jira is contacted only when you connect it, check access or
-                show your tickets, and is only read. Claude Code is only asked for its version and login, on this page,
-                and gets none of your work data. Local Git is read with read-only commands and never uses the
-                network.
+                the repositories and projects you choose. Jira is contacted only when you connect it, check access,
+                show your tickets or get them in Log to Jira, and is only read. Claude Code is asked for its version and
+                login on this page and in Log to Jira. Work data goes to Anthropic only when you press Draft with Claude
+                there, and you can see exactly what is sent first. Local Git is read with read-only commands and never
+                uses the network.
               </p>
               <p>
                 Nothing is approved without you, and idle time is shown, never judged. Exports are written only where you
@@ -325,6 +334,23 @@ export default function App() {
         privacy={privacy}
         onGoToReview={() => navigate("review")}
       />
+      {/* Mounted only while open: closing it forgets the draft. */}
+      {logToJiraOpen && (
+        <LogToJiraDialog
+          date={date}
+          today={today}
+          onClose={() => setLogToJiraOpen(false)}
+          onGoToSources={() => {
+            setLogToJiraOpen(false);
+            setSourcesTab("jira");
+            navigate("sources");
+          }}
+          onGoToSettings={() => {
+            setLogToJiraOpen(false);
+            navigate("settings");
+          }}
+        />
+      )}
     </AppShell>
   );
 }

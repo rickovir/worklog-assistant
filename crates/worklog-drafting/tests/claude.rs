@@ -277,6 +277,28 @@ fn one_draft_at_a_time_and_cancel_ends_it_with_what_it_started() {
 }
 
 #[test]
+fn cancelling_while_the_program_is_looked_for_sends_nothing() {
+    let fake = Fake::new();
+    let runs = ClaudeRuns::default();
+    let result: Result<_, ClaudeError> = runs.draft_with(
+        || {
+            let claude = fake.locate()?;
+            assert_eq!(
+                runs.draft(&claude, &input(), &ClaudeModel::default()),
+                Err(ClaudeError::Busy)
+            );
+            assert!(runs.cancel());
+            Ok((claude, ClaudeModel::default()))
+        },
+        &input(),
+    );
+    assert_eq!(result, Err(ClaudeError::Cancelled));
+    assert!(!fake.file("auth.args").exists());
+    assert!(!fake.file("draft.stdin").exists());
+    assert!(!runs.cancel(), "the slot is free again");
+}
+
+#[test]
 fn programs_that_are_not_claude_code_are_refused() {
     let fake = Fake::new();
     for version in ["", "1.0.0", "git version 2.47.1", "x (Claude Code)"] {

@@ -28,6 +28,7 @@ import type {
   TrackingSession,
   WindowContextDay,
 } from "../api";
+import { draftCase, handleDrafting } from "./mockDrafting";
 
 type Args = Record<string, unknown> | undefined;
 
@@ -472,6 +473,15 @@ const JIRA_QUERY =
   "assignee = currentUser() AND (statusCategory != Done OR updated >= -31d) ORDER BY updated DESC";
 
 let jira: JiraOverview = { connection: null, defaultQuery: JIRA_QUERY, ticketLimit: 200 };
+// Open the page with ?jira=connected to start with a connection, or ?jira=notoken.
+const jiraStart = new URLSearchParams(location.search).get("jira");
+if (jiraStart) {
+  jira.connection = {
+    site: "demo.atlassian.net", accountName: "Dev User", email: "dev@example.com", tokenKind: "scoped", query: JIRA_QUERY,
+    cloudId: "11223344-a1b2-3b33-c444-def123456789", createdAt: "2026-12-01T09:00:00Z",
+    tokenStored: jiraStart !== "notoken", tokenError: null,
+  };
+}
 let jiraToken = "";
 
 function jiraError(message: string): never {
@@ -626,6 +636,14 @@ function handle(cmd: string, args: Args): unknown {
       return claudeOverview();
     case "set_claude_settings":
       return setClaudeSettings(String(args!.path).trim(), String(args!.model).trim());
+    case "prepare_worklog_draft":
+    case "set_draft_titles":
+    case "draft_with_claude":
+    case "cancel_claude_draft":
+    case "draft_without_claude":
+    case "assign_draft_entries":
+    case "close_worklog_draft":
+      return handleDrafting(cmd, args!, () => jiraTickets(draftCase === "many" ? "many" : jira.connection!.query));
     case "get_privacy_settings":
       return privacy;
     case "set_title_mode":
@@ -726,11 +744,8 @@ export function installMockTauri() {
     invoke: (cmd: string, args?: Args) =>
       new Promise((resolve, reject) => {
         window.setTimeout(() => {
-          try {
-            resolve(structuredClone(handle(cmd, args)));
-          } catch (e) {
-            reject(e);
-          }
+          // A command that takes longer answers with a promise.
+          new Promise((answer) => answer(handle(cmd, args))).then((value) => resolve(structuredClone(value)), reject);
         }, 120);
       }),
     transformCallback: () => nextCallback++,

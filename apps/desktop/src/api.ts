@@ -723,6 +723,120 @@ export interface ClaudeOverview {
   defaultModel: string;
 }
 
+// ----- Log to Jira (ADR-0022) ----------------------------------------------------------
+
+export interface DraftTicket {
+  key: string;
+  summary: string;
+  issueType: string | null;
+  status: string | null;
+  parent: { key: string; summary: string } | null;
+}
+
+/** An approved entry, to recognise it by. */
+export interface DraftEntry {
+  id: number;
+  date: string;
+  /** Clock time in the entry's own UTC offset, "09:02". */
+  startTime: string | null;
+  approvedMs: number;
+  /** Time you added in it. */
+  addedMs: number;
+  project: string | null;
+  category: ActivityCategory | null;
+  note: string | null;
+}
+
+export interface DayTotals {
+  date: string;
+  approvedMs: number;
+  draftCount: number;
+}
+
+/** The text for Claude. `id` names exactly this text in later calls. */
+export interface DraftInput {
+  id: number;
+  /** Exactly what is sent; null when there is a `problem`. */
+  json: string | null;
+  problem: string | null;
+  /** Commit and request titles in it. */
+  developmentCount: number;
+}
+
+export interface PreparedDraft {
+  input: DraftInput;
+  entries: DraftEntry[];
+  /** Every day of the range. */
+  days: DayTotals[];
+  tickets: DraftTicket[];
+  /** `false` when the saved query matches more tickets than are listed. */
+  ticketsComplete: boolean;
+  /** Keys your work names that Jira does not show to your account. */
+  ticketsNotFound: string[];
+}
+
+/** One worklog: one ticket on one day. */
+export interface DraftRow {
+  date: string;
+  ticketKey: string;
+  entryIds: number[];
+  /** As Jira gets it: "2026-01-05T09:02:00.000+0700". */
+  started: string;
+  /** Time to post, rounded to the minute. */
+  seconds: number;
+  activeMs: number;
+  idleMs: number;
+  addedMs: number;
+  comment: string;
+  /** Claude's; null when a known key or you chose the ticket. */
+  confidence: "high" | "medium" | "low" | null;
+  reason: string | null;
+  /** Every entry's work names this ticket and no other. */
+  knownKey: boolean;
+  /** `false` under one minute. */
+  canPost: boolean;
+}
+
+export interface UnmatchedEntry {
+  entryId: number;
+  reason:
+    | { code: "noMatch"; reason: string }
+    | { code: "missing" }
+    | { code: "ticketNotListed"; ticketKey: string }
+    | { code: "knownKeyNotListed"; ticketKey: string }
+    | { code: "noKnownKey" }
+    | { code: "severalKnownKeys"; ticketKeys: string[] };
+}
+
+/** What the app's checks changed in Claude's answer. */
+export type DraftWarning =
+  | { code: "unknownEntries"; count: number }
+  | { code: "repeatedEntries"; entryIds: number[] }
+  | { code: "knownKeyWins"; entryId: number; ticketKey: string; suggested: string }
+  | { code: "commentCut"; date: string; ticketKey: string };
+
+export interface WorklogDraft {
+  rows: DraftRow[];
+  unmatched: UnmatchedEntry[];
+  warnings: DraftWarning[];
+  days: DayTotals[];
+}
+
+export interface DraftFailure {
+  status: "failed";
+  reason: "cancelled" | "busy" | "usageLimit" | "notReady" | "noDraft";
+  message: string;
+}
+
+export type DraftOutcome = { status: "ready"; draft: WorklogDraft } | DraftFailure;
+
+/** A comment you edited, with the row it belongs to. */
+export interface RowComment {
+  date: string;
+  ticketKey: string;
+  comment: string;
+}
+
 export const api = {
   startTracking: () => invoke<TrackingSession>("start_tracking"),
   stopTracking: () => invoke<TrackingSession>("stop_tracking"),
@@ -748,6 +862,21 @@ export const api = {
   /** Empty text means the default. */
   setClaudeSettings: (path: string, model: string) =>
     invoke<ClaudeOverview>("set_claude_settings", { path, model }),
+  /** Reads approved entries (at most 31 days) and fetches your tickets. Sends nothing to Claude. */
+  prepareWorklogDraft: (startDate: string, endDate: string, includeTitles: boolean) =>
+    invoke<PreparedDraft>("prepare_worklog_draft", { startDate, endDate, includeTitles }),
+  /** Writes the text for Claude again, under a new id. */
+  setDraftTitles: (id: number, includeTitles: boolean) =>
+    invoke<DraftInput>("set_draft_titles", { id, includeTitles }),
+  /** Sends the text with this id to Claude; takes up to two minutes. */
+  draftWithClaude: (id: number) => invoke<DraftOutcome>("draft_with_claude", { id }),
+  /** `false` when nothing was running. */
+  cancelClaudeDraft: () => invoke<boolean>("cancel_claude_draft"),
+  /** From known ticket keys only. Ends a Claude run that is still going. */
+  draftWithoutClaude: (id: number) => invoke<WorklogDraft>("draft_without_claude", { id }),
+  assignDraftEntries: (id: number, entryIds: number[], ticketKey: string, comments: RowComment[]) =>
+    invoke<WorklogDraft>("assign_draft_entries", { id, entryIds, ticketKey, comments }),
+  closeWorklogDraft: (id: number) => invoke<void>("close_worklog_draft", { id }),
   getPrivacySettings: () => invoke<PrivacyPolicy>("get_privacy_settings"),
   setTitleMode: (mode: TitleCaptureMode) => invoke<PrivacyPolicy>("set_title_mode", { mode }),
   addPrivacyRule: (matchKind: MatchKind, pattern: string, action: PrivacyAction) =>

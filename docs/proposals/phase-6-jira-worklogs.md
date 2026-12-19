@@ -5,8 +5,10 @@
   implemented (migration 0010, Jira connection commands, Sources panel), tested with fakes
   only: the last list in §13 is still open. Stage 13.3 implemented (`worklog-drafting`:
   input, plan checks, times). Stage 13.4 implemented (the `claude.exe` runner, its status
-  and settings), tested with a fake program only; no draft can be started from the app yet.
-  13.5 next.
+  and settings), tested with a fake program only. Stage 13.5 implemented (the Log to Jira
+  dialog up to *Review*, without posting), tested with a fake Jira and made-up Claude
+  answers only. **Checkpoint:** you draft a few real days and judge the matching before
+  13.6 starts.
 - Date: 2026-12-18
 - Scope: from your **approved entries** to **Jira worklogs** without leaving the app. The
   app fetches your Jira tickets, Claude matches entries to tickets and writes the
