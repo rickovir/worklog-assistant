@@ -54,6 +54,7 @@ descriptions or comment text, file paths, full SHAs or other people.
 crates/worklog-core             domain models, config, privacy policy, ports, daily reporting
 crates/worklog-correlation      time correlation: ledger, categories, suggestions (ADR-0018), no I/O
 crates/worklog-credentials      connection tokens in Windows Credential Manager (ADR-0012)
+crates/worklog-drafting         Jira worklog drafts: input for Claude, plan checks, times (ADR-0022), no I/O
 crates/worklog-evidence         development evidence domain model (ADR-0008), no I/O
 crates/worklog-git              local Git collector: discovery, safe git.exe runner (ADR-0013)
 crates/worklog-github           GitHub REST connector: pull requests, reviews, comments (ADR-0015)

@@ -1,0 +1,59 @@
+{
+  "entries": [
+    {
+      "id": 18,
+      "date": "2026-01-05",
+      "minutes": 90,
+      "time": "observed",
+      "project": "Demo Shop",
+      "category": "development",
+      "note": "Cart totals: \"rounding\"\nand tests",
+      "ticketKeys": ["DEMO-12"]
+    },
+    {
+      "id": 19,
+      "date": "2026-01-05",
+      "minutes": 30,
+      "time": "observed",
+      "project": "Demo Shop",
+      "category": "meeting_discussion",
+      "ticketKeys": []
+    },
+    {
+      "id": 24,
+      "date": "2026-01-06",
+      "minutes": 45,
+      "time": "added",
+      "note": "Call with the bank",
+      "ticketKeys": []
+    },
+    {
+      "id": 25,
+      "date": "2026-01-06",
+      "minutes": 0,
+      "time": "observed",
+      "ticketKeys": []
+    }
+  ],
+  "tickets": [
+    {
+      "key": "DEMO-12",
+      "summary": "Cart total is rounded wrongly",
+      "type": "Task",
+      "status": "In Progress",
+      "parent": { "key": "DEMO-1", "summary": "Checkout" }
+    },
+    {
+      "key": "DEMO-13",
+      "summary": "Weekly planning",
+      "type": "Task",
+      "status": "In Progress"
+    },
+    {
+      "key": "DEMO-14",
+      "summary": "Upgrade the \"build\" image",
+      "type": "Task",
+      "status": "In Progress"
+    }
+  ]
+}

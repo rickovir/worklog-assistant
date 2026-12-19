@@ -4888,6 +4888,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "worklog-drafting"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "worklog-core",
+ "worklog-correlation",
+ "worklog-exporter",
+ "worklog-storage",
+]
+
+[[package]]
 name = "worklog-evidence"
 version = "0.1.0"
 dependencies = [

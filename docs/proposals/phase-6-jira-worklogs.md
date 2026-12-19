@@ -3,7 +3,8 @@
 - Status: Approved. Decisions A–J in §12 as recommended, on 2026-12-19. Stage 13.1
   implemented (ADR-0022, `WriteClient`, `worklog-jira` reading only). Stage 13.2
   implemented (migration 0010, Jira connection commands, Sources panel), tested with fakes
-  only: the last list in §13 is still open. 13.3 next.
+  only: the last list in §13 is still open. Stage 13.3 implemented (`worklog-drafting`:
+  input, plan checks, times; nothing calls it yet). 13.4 next.
 - Date: 2026-12-18
 - Scope: from your **approved entries** to **Jira worklogs** without leaving the app. The
   app fetches your Jira tickets, Claude matches entries to tickets and writes the

@@ -1,0 +1,26 @@
+[package]
+name = "worklog-drafting"
+description = "Drafts Jira worklogs from approved entries: the input for Claude, plan checks and times, no I/O (ADR-0022)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Never `worklog-jira`, `worklog-credentials` or `worklog-http`: the code that talks to
+# Claude cannot reach the Jira token (`tests/dependencies.rs`).
+[dependencies]
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+worklog-exporter.workspace = true
+
+[dev-dependencies]
+chrono-tz.workspace = true
+worklog-storage.workspace = true
+worklog-core.workspace = true
+worklog-correlation.workspace = true
+
+[lints]
+workspace = true

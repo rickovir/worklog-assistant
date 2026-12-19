@@ -1,7 +1,7 @@
 # ADR-0022: Jira worklogs from approved entries, drafted by Claude
 
-- Status: Accepted (Stages 13.1 and 13.2 implemented: reading Jira and the connection in
-  Sources; nothing can write or call Claude yet)
+- Status: Accepted (Stages 13.1 to 13.3 implemented: reading Jira, the connection in
+  Sources and the drafting rules; nothing can write or call Claude yet)
 - Date: 2026-12-19
 - Builds on: ADR-0012 (credentials), ADR-0015 (connector structure), ADR-0018 (entries)
 - Amends: ADR-0009 ("all connectors are read-only", "`git.exe` is the only external
@@ -90,6 +90,32 @@ another system. Both are allowed here only within the limits below.
   status and parent are requested; descriptions, comments and people are not.
 - Errors are written by the app and never quote Jira's response.
 - Rate limits and retries follow the GitHub connector, for `GET` only.
+
+### Drafting rules (`worklog-drafting`)
+
+- The crate is pure and has its own ticket type. It depends on `worklog-exporter` only, and
+  links neither `worklog-jira` nor `worklog-http`. `worklog-credentials` is linked through
+  `worklog-exporter` and `worklog-storage`, which stores credential *names*; the crate
+  cannot name it. A test checks all three.
+- The JSON for Claude is written from its own types, so a new field in the export never
+  reaches Claude by itself. Over 256 KiB or 200 tickets is an error, never a cut.
+- With **Include development titles**, only commits and pull or merge requests of yours are
+  sent, with title and source branch. Reviews, approvals and comments are left out: they
+  carry the title of a request that may be someone else's.
+- **A known key decides.** An entry whose linked work names exactly one ticket goes to that
+  ticket, also when Claude left it out or called it unmatched. When that ticket is not in
+  the list the entry is unmatched; Claude's other choice is never used. Two or more keys
+  decide nothing. You can override any of this by hand.
+- Without a comment from Claude, a row starts with your notes.
+- A row under one minute **after** rounding cannot be posted, so 30 seconds counts as one
+  minute.
+- **The UTC offset of an entry is not in the export format**, which gives offsets per day in
+  the current zone. `document_with_offsets_from_store` returns them beside the document, from
+  the same snapshot; the format and its golden files do not change. An entry stores the
+  offset at the start of its day. When it was decided in the current zone, the offset at the
+  entry's own start is used, so a start after a daylight-saving change is right. For an
+  entry from another zone the stored offset is used; on a daylight-saving day there the
+  clock time can be an hour off, but the instant is always exact.
 
 ### Never posting twice
 

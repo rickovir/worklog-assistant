@@ -11,8 +11,8 @@ use worklog_core::{
 use worklog_correlation::{ActivityCategory, AllocationBasis, RowRef, Slice, UnobservedRange};
 use worklog_evidence::EvidenceUid;
 use worklog_exporter::{
-    DateRange, EntryInput, ExportOptions, ProjectInfo, build_export, build_export_with_entries,
-    to_json, v1,
+    Contents, DateRange, EntryInput, ExportOptions, ProjectInfo, build_export,
+    build_export_with_entries, document_from_store, document_with_offsets_from_store, to_json, v1,
 };
 use worklog_storage::{AllocationSource, EntryFields, NewAllocation, ReviewDay, SqliteStore};
 
@@ -344,4 +344,63 @@ fn approved_entries_reach_the_file_without_identities_uids_or_descriptions() {
     assert_eq!(projects[0].name, "Worklog Assistant");
     // Unobserved time stays out of the observed totals.
     assert_eq!(doc.summary.tracked_ms, 30 * 60_000);
+}
+
+#[test]
+fn entry_offsets_come_beside_an_unchanged_document() {
+    let now = utc("2026-12-07T12:00:00Z");
+    let mut store = recorded_store(now);
+    let days = DateRange::single("2026-12-07".parse().unwrap())
+        .resolve(&Utc)
+        .unwrap();
+    // Decided at UTC+07:00, exported in UTC.
+    let day = ReviewDay {
+        day: days.windows()[0],
+        time_zone: "Asia/Jakarta".into(),
+        utc_offset_minutes: 420,
+        gap_threshold: TimeDelta::seconds(10),
+        live: None,
+        now,
+    };
+    let fields = EntryFields {
+        project: None,
+        category: Some(ActivityCategory::OtherWork),
+        note: None,
+    };
+    let range = |start: &str, end: &str| UnobservedRange {
+        start: utc(start),
+        end: utc(end),
+    };
+    let approved = store
+        .add_unobserved_time(
+            &day,
+            range("2026-12-07T05:00:00Z", "2026-12-07T05:30:00Z"),
+            &fields,
+        )
+        .unwrap();
+    store
+        .add_unobserved_time(
+            &day,
+            range("2026-12-07T06:00:00Z", "2026-12-07T06:30:00Z"),
+            &fields,
+        )
+        .unwrap();
+    store.approve_allocations(&[approved], now).unwrap();
+
+    let options = ExportOptions {
+        time_zone_name: Some("UTC".into()),
+        gap_threshold: TimeDelta::seconds(10),
+        generated_at: now,
+        generator_version: "test".into(),
+    };
+    let (document, offsets) =
+        document_with_offsets_from_store(&store, &days, &Utc, &options).unwrap();
+    let exported =
+        document_from_store(&store, &days, &Utc, &options, Contents::EntriesAndActivity).unwrap();
+    assert_eq!(document, exported);
+    let offsets: Vec<(i64, i32)> = offsets
+        .iter()
+        .map(|(id, offset)| (*id, offset.local_minus_utc()))
+        .collect();
+    assert_eq!(offsets, [(approved.0, 7 * 3600)], "approved entries only");
 }

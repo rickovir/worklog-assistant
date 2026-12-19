@@ -15,6 +15,7 @@ use crate::activity::{
 };
 use crate::build::{ExportOptions, build_export};
 use crate::entries::{EntryInput, ProjectInfo, build_export_with_entries};
+use crate::offsets::{EntryOffsets, entry_offsets};
 use crate::range::ExportDays;
 use crate::v1;
 
@@ -74,19 +75,37 @@ pub fn document_from_store<Tz: TimeZone>(
             ))
         }
         Contents::EntriesAndActivity => {
-            let snapshot = store.entries_snapshot_with_activity(days.windows())?;
-            let (records, policy, input, activity) = entry_input(snapshot);
-            Ok(build_export_with_activity(
-                days,
-                tz,
-                &records,
-                &policy,
-                options,
-                &input,
-                &activity.unwrap_or_default(),
-            ))
+            let (document, _) = document_with_offsets_from_store(store, days, tz, options)?;
+            Ok(document)
         }
     }
+}
+
+/// The [`Contents::EntriesAndActivity`] document of [`document_from_store`], and the UTC
+/// offset of each approved entry in it ([`entry_offsets`]), from the same snapshot. The
+/// offsets are not in the file format; drafting Jira worklogs needs them (Stage 13.3).
+///
+/// # Errors
+/// [`StoreError`] when the snapshot cannot be read.
+pub fn document_with_offsets_from_store<Tz: TimeZone>(
+    store: &SqliteStore,
+    days: &ExportDays,
+    tz: &Tz,
+    options: &ExportOptions,
+) -> Result<(v1::ExportDocument, EntryOffsets), StoreError> {
+    let snapshot = store.entries_snapshot_with_activity(days.windows())?;
+    let (records, policy, input, activity) = entry_input(snapshot);
+    let offsets = entry_offsets(&input.allocations, tz, options.time_zone_name.as_deref());
+    let document = build_export_with_activity(
+        days,
+        tz,
+        &records,
+        &policy,
+        options,
+        &input,
+        &activity.unwrap_or_default(),
+    );
+    Ok((document, offsets))
 }
 
 /// Moves an entries snapshot into the exporter's input: the records and policy, your
