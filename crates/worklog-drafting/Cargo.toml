@@ -1,6 +1,6 @@
 [package]
 name = "worklog-drafting"
-description = "Drafts Jira worklogs from approved entries: the input for Claude, plan checks and times, no I/O (ADR-0022)"
+description = "Drafts Jira worklogs from approved entries: the input for Claude, the claude.exe runner, plan checks and times (ADR-0022)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,10 +14,22 @@ chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
 worklog-exporter.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 chrono-tz.workspace = true
+tempfile.workspace = true
+tracing-subscriber.workspace = true
 worklog-storage.workspace = true
 worklog-core.workspace = true
 worklog-correlation.workspace = true

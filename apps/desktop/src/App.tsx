@@ -15,6 +15,7 @@ import { GitLabPanel } from "./components/GitLabPanel";
 import { GitPanel } from "./components/GitPanel";
 import { JiraPanel } from "./components/JiraPanel";
 import { Notices } from "./components/Notices";
+import { ClaudeSettings } from "./components/ClaudeSettings";
 import { PrivacyPanel } from "./components/PrivacyPanel";
 import { ProjectsPanel } from "./components/ProjectsPanel";
 import { ReviewCard } from "./components/ReviewCard";
@@ -274,6 +275,7 @@ export default function App() {
             </CardBody>
           </Card>
           {privacy && <PrivacyPanel policy={privacy} onChange={updatePrivacy} />}
+          <ClaudeSettings />
           <Card>
             <CardHeader icon={<Info size={18} />} title="About" description={`Worklog Assistant ${APP_VERSION}`} />
             <CardBody className="max-w-3xl space-y-2 text-sm text-muted">
@@ -281,7 +283,8 @@ export default function App() {
                 Your activity stays on this computer, in a local database. Nothing is sent anywhere on its own: GitHub
                 and GitLab are contacted only when you connect them, list or check them, or press Sync now, and only for
                 the repositories and projects you choose. Jira is contacted only when you connect it, check access or
-                show your tickets, and is only read. Local Git is read with read-only commands and never uses the
+                show your tickets, and is only read. Claude Code is only asked for its version and login, on this page,
+                and gets none of your work data. Local Git is read with read-only commands and never uses the
                 network.
               </p>
               <p>

@@ -8,6 +8,8 @@ import type {
   AllocationEvent,
   AllocationView,
   CategoryRulesView,
+  ClaudeOverview,
+  ClaudeState,
   DailyDashboard,
   DayReview,
   ExportResult,
@@ -550,6 +552,57 @@ function jiraTickets(query: string): JiraTickets {
   return { tickets: JIRA_TICKETS, complete: true };
 }
 
+// ----- Claude Code ----------------------------------------------------------------------
+
+// Open the page with ?claude=signedOut, otherLogin, notInstalled, npm or unusable to see the
+// other states. A path must end in \claude.exe, and one with "missing" in it does not exist.
+
+const CLAUDE_EXE = "C:\\Users\\dev\\.local\\bin\\claude.exe";
+let claudePath: string | null = null;
+let claudeModel = "sonnet";
+
+const CLAUDE_MESSAGES: Record<string, string> = {
+  signedOut: "Run `claude` in a terminal once and sign in.",
+  otherLogin:
+    "Claude Code is set up with an API key or another provider, which is billed separately. Drafting only uses your Claude subscription.",
+  notInstalled: "Claude Code is not installed. You can still choose tickets by hand.",
+  npm: "Only the npm version of Claude Code was found (claude.cmd), and it cannot be started safely. Install the native version: run `claude install` in a terminal.",
+  unusable: "The path to Claude Code cannot be used: there is no such file.",
+};
+
+function claudeOverview(): ClaudeOverview {
+  const wanted = new URLSearchParams(location.search).get("claude") ?? "ready";
+  const state = (wanted === "npm" ? "notInstalled" : wanted) as ClaudeState;
+  const found = state !== "notInstalled" && state !== "unusable";
+  return {
+    state,
+    message: CLAUDE_MESSAGES[wanted] ?? null,
+    program: found ? (claudePath ?? CLAUDE_EXE) : null,
+    version: found ? "2.1.351" : null,
+    plan: state === "ready" ? "pro" : null,
+    path: state === "unusable" ? "D:\\Old\\claude.exe" : claudePath,
+    model: claudeModel,
+    defaultModel: "sonnet",
+  };
+}
+
+function setClaudeSettings(path: string, model: string): ClaudeOverview {
+  const refuse = (message: string): never => {
+    throw { kind: "invalid_input", message };
+  };
+  if (path && !/^[A-Z]:\\/i.test(path)) {
+    refuse("The path to Claude Code cannot be used: enter the full path, for example C:\\Tools\\claude.exe.");
+  }
+  if (path && !/\\claude\.exe$/i.test(path)) refuse("The path to Claude Code cannot be used: the file must be claude.exe.");
+  if (path.includes("missing")) refuse("The path to Claude Code cannot be used: there is no such file.");
+  if (model && !/^[a-z0-9][-a-z0-9._:/@[\]]*$/i.test(model)) {
+    refuse("The model name cannot be used. Enter an alias such as sonnet, or a full model name.");
+  }
+  claudePath = path || null;
+  claudeModel = model || "sonnet";
+  return claudeOverview();
+}
+
 // ----- dispatch -----------------------------------------------------------------------
 
 function handle(cmd: string, args: Args): unknown {
@@ -569,6 +622,10 @@ function handle(cmd: string, args: Args): unknown {
       return [];
     case "get_daily_dashboard":
       return dashboard(date);
+    case "get_claude_overview":
+      return claudeOverview();
+    case "set_claude_settings":
+      return setClaudeSettings(String(args!.path).trim(), String(args!.model).trim());
     case "get_privacy_settings":
       return privacy;
     case "set_title_mode":

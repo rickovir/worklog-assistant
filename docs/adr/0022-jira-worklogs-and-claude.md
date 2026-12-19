@@ -1,7 +1,8 @@
 # ADR-0022: Jira worklogs from approved entries, drafted by Claude
 
-- Status: Accepted (Stages 13.1 to 13.3 implemented: reading Jira, the connection in
-  Sources and the drafting rules; nothing can write or call Claude yet)
+- Status: Accepted (Stages 13.1 to 13.4 implemented: reading Jira, the connection in
+  Sources, the drafting rules and the Claude runner with its settings; the app cannot
+  start a draft or write to Jira yet)
 - Date: 2026-12-19
 - Builds on: ADR-0012 (credentials), ADR-0015 (connector structure), ADR-0018 (entries)
 - Amends: ADR-0009 ("all connectors are read-only", "`git.exe` is the only external
@@ -40,6 +41,28 @@ another system. Both are allowed here only within the limits below.
   for collecting, `claude.exe` for drafting, nothing else.
 - What is sent is listed in §4 of the proposal. Window titles, app names and sessions are
   never sent.
+- **Only your subscription is used.** Keeping `ANTHROPIC_API_KEY` out of the environment is
+  not enough: Claude Code also takes a key from the `env` block of its own `settings.json`
+  (seen with 2.1.351) or from an `apiKeyHelper`, and its documentation says that
+  `--safe-mode` leaves authentication as it is. So every draft asks
+  `claude auth status` first and is refused, with nothing sent, unless `authMethod` is
+  `claude.ai` or `oauth_token`. An unknown method is refused too.
+- **The whole process tree ends.** The program starts suspended, joins a Windows job object
+  and is then resumed, so nothing it starts can be outside the job. Timeout, cancel, too
+  much output, normal exit and a crash of the app all close the job. This needs Win32 calls,
+  so `worklog-drafting` denies `unsafe` except in the one module that makes them.
+- `DISABLE_AUTOUPDATER=1` is set, because an update started by the run would be cut off.
+- The run folder is `claude-work` beside the database. It must be empty, because Claude Code
+  reads project settings from the folder it starts in; the app refuses to run otherwise.
+- The program must report `… (Claude Code)` as its version. The path from Settings must be
+  an absolute path to a `claude.exe`, and a model name starts with a letter or digit, so
+  neither can add an argument.
+- Of Claude's own messages only the documented usage-limit ones ("You've hit your … limit")
+  are shown. Any other failure text could quote the input and is replaced by a fixed
+  message. No error, log or `Debug` text of the runner holds input or answer.
+- The path and model are two keys of the `settings` table; no migration.
+- `CLAUDE_CONFIG_DIR` and `NODE_EXTRA_CA_CERTS` are not passed on. Someone who uses them
+  sees "not signed in", or a failed run.
 
 ### Reading and writing are separate types
 
@@ -93,8 +116,8 @@ another system. Both are allowed here only within the limits below.
 
 ### Drafting rules (`worklog-drafting`)
 
-- The crate is pure and has its own ticket type. It depends on `worklog-exporter` only, and
-  links neither `worklog-jira` nor `worklog-http`. `worklog-credentials` is linked through
+- Outside the runner (`claude.rs`, `process.rs`) the crate is pure, and it has its own
+  ticket type. `worklog-exporter` is its only workspace dependency; it links neither `worklog-jira` nor `worklog-http`. `worklog-credentials` is linked through
   `worklog-exporter` and `worklog-storage`, which stores credential *names*; the crate
   cannot name it. A test checks all three.
 - The JSON for Claude is written from its own types, so a new field in the export never

@@ -5,6 +5,7 @@
 //! commit ids have no field here, and drafts are only counted in the document.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt;
 
 use chrono::{DateTime, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
@@ -101,8 +102,8 @@ pub enum InputError {
     Json(#[from] serde_json::Error),
 }
 
-/// What Claude gets, ready to show and to send.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What Claude gets, ready to show and to send. `Debug` shows its size, not its text.
+#[derive(Clone, PartialEq, Eq)]
 pub struct ClaudeInput {
     /// The exact bytes to send.
     pub json: String,
@@ -112,6 +113,17 @@ pub struct ClaudeInput {
     pub ticket_count: usize,
     /// Commit and request titles in it: 0 with [`DevelopmentTitles::Exclude`].
     pub development_count: usize,
+}
+
+impl fmt::Debug for ClaudeInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ClaudeInput")
+            .field("bytes", &self.json.len())
+            .field("entry_count", &self.entry_count)
+            .field("ticket_count", &self.ticket_count)
+            .field("development_count", &self.development_count)
+            .finish()
+    }
 }
 
 /// One approved entry, as drafting needs it.

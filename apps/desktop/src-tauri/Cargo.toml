@@ -30,6 +30,7 @@ tracing-subscriber.workspace = true
 worklog-core.workspace = true
 worklog-correlation.workspace = true
 worklog-credentials.workspace = true
+worklog-drafting.workspace = true
 worklog-evidence.workspace = true
 worklog-exporter.workspace = true
 worklog-git.workspace = true

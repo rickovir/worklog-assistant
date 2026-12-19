@@ -194,6 +194,8 @@ CREATE TABLE settings (
 | Key | Values | Default when absent |
 |---|---|---|
 | `title_mode` | `full`, `redacted` | `full` |
+| `claude_path` | Full path of a `claude.exe` (ADR-0022) | Claude Code is looked for |
+| `claude_model` | Model alias or name for drafts | `sonnet` |
 
 ## Evidence tables (migrations 0002 and 0003)
 

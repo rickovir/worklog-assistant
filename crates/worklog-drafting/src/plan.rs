@@ -5,6 +5,7 @@
 //! a [`DraftRow`] or the [`Unmatched`] list.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::fmt;
 
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
@@ -28,8 +29,9 @@ pub enum Confidence {
     High,
 }
 
-/// Claude's answer, unchecked. Use it only through [`Draft::from_plan`].
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+/// Claude's answer, unchecked. Use it only through [`Draft::from_plan`]. `Debug` shows no
+/// text of it, here and in its parts.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
     /// Entries matched to tickets.
@@ -39,7 +41,7 @@ pub struct Plan {
 }
 
 /// Entries Claude puts on one ticket.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanLine {
     /// Entry ids.
@@ -55,7 +57,7 @@ pub struct PlanLine {
 }
 
 /// An entry Claude could not match.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanUnmatched {
     /// The entry.
@@ -64,10 +66,36 @@ pub struct PlanUnmatched {
     pub reason: String,
 }
 
-/// The answer does not have the shape of a plan.
+impl fmt::Debug for Plan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Plan")
+            .field("lines", &self.lines.len())
+            .field("unmatched", &self.unmatched.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for PlanLine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PlanLine")
+            .field("entry_ids", &self.entry_ids)
+            .field("confidence", &self.confidence)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for PlanUnmatched {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PlanUnmatched")
+            .field("entry_id", &self.entry_id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The answer does not have the shape of a plan. Says no more: the reason could quote it.
 #[derive(Debug, Error)]
 #[error("Claude did not return a usable draft")]
-pub struct PlanError(#[source] serde_json::Error);
+pub struct PlanError;
 
 /// Reads the `structured_output` of Claude's answer. Unknown fields are ignored, so a time
 /// Claude adds on its own goes nowhere.
@@ -75,7 +103,7 @@ pub struct PlanError(#[source] serde_json::Error);
 /// # Errors
 /// [`PlanError`] when `value` is not a plan.
 pub fn parse_plan(value: Value) -> Result<Plan, PlanError> {
-    serde_json::from_value(value).map_err(PlanError)
+    serde_json::from_value(value).map_err(|_| PlanError)
 }
 
 /// The JSON schema of [`Plan`] for `--json-schema`.

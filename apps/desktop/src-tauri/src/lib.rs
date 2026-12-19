@@ -6,6 +6,7 @@
 
 mod categories;
 mod commands;
+mod drafting;
 mod error;
 mod git;
 mod github;
@@ -92,6 +93,8 @@ pub fn run() {
             jira::check_jira_access,
             jira::list_jira_tickets,
             jira::set_jira_query,
+            drafting::get_claude_overview,
+            drafting::set_claude_settings,
             projects::get_project_overview,
             projects::create_project,
             projects::update_project,

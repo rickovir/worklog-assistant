@@ -705,6 +705,24 @@ export function errorMessage(err: unknown): string {
   return String(err);
 }
 
+export type ClaudeState = "ready" | "signedOut" | "otherLogin" | "notInstalled" | "unusable";
+
+/** Claude Code as found on this computer, and your settings for it (ADR-0022). */
+export interface ClaudeOverview {
+  state: ClaudeState;
+  /** What to do, unless it is ready. */
+  message: string | null;
+  /** The program in use. */
+  program: string | null;
+  version: string | null;
+  /** "pro", "max", … when Claude Code reports it. */
+  plan: string | null;
+  /** The path you set; null looks for it. */
+  path: string | null;
+  model: string;
+  defaultModel: string;
+}
+
 export const api = {
   startTracking: () => invoke<TrackingSession>("start_tracking"),
   stopTracking: () => invoke<TrackingSession>("stop_tracking"),
@@ -725,6 +743,11 @@ export const api = {
   exportJson: (startDate: string, endDate: string, includeEntries: boolean, includeActivity: boolean) =>
     invoke<ExportResult | null>("export_json", { startDate, endDate, includeEntries, includeActivity }),
   takeRecoveredSessions: () => invoke<TrackingSession[]>("take_recovered_sessions"),
+  /** Starts claude.exe to ask for its version and login; calls no model. */
+  getClaudeOverview: () => invoke<ClaudeOverview>("get_claude_overview"),
+  /** Empty text means the default. */
+  setClaudeSettings: (path: string, model: string) =>
+    invoke<ClaudeOverview>("set_claude_settings", { path, model }),
   getPrivacySettings: () => invoke<PrivacyPolicy>("get_privacy_settings"),
   setTitleMode: (mode: TitleCaptureMode) => invoke<PrivacyPolicy>("set_title_mode", { mode }),
   addPrivacyRule: (matchKind: MatchKind, pattern: string, action: PrivacyAction) =>

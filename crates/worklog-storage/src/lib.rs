@@ -10,6 +10,7 @@
 mod allocations;
 mod backup;
 mod category_rules;
+mod claude_settings;
 mod connection;
 mod connections;
 mod convert;
@@ -59,6 +60,7 @@ pub use allocations::{
 };
 pub use backup::BackupError;
 pub use category_rules::CategoryRuleStoreError;
+pub use claude_settings::ClaudeSettings;
 pub use connection::{OpenMode, StoreOptions};
 pub use day_decisions::{EntryFields, ReviewDay};
 pub use day_review::DayReviewData;

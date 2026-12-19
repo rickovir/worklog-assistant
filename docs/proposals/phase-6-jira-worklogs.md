@@ -4,7 +4,9 @@
   implemented (ADR-0022, `WriteClient`, `worklog-jira` reading only). Stage 13.2
   implemented (migration 0010, Jira connection commands, Sources panel), tested with fakes
   only: the last list in §13 is still open. Stage 13.3 implemented (`worklog-drafting`:
-  input, plan checks, times; nothing calls it yet). 13.4 next.
+  input, plan checks, times). Stage 13.4 implemented (the `claude.exe` runner, its status
+  and settings), tested with a fake program only; no draft can be started from the app yet.
+  13.5 next.
 - Date: 2026-12-18
 - Scope: from your **approved entries** to **Jira worklogs** without leaving the app. The
   app fetches your Jira tickets, Claude matches entries to tickets and writes the
@@ -95,7 +97,9 @@ Claude Code 2.1.351, made-up entries and tickets, no real worklog data:
   that stops it.
 - **Environment:** the Git runner's allowlist plus the proxy variables.
   `ANTHROPIC_API_KEY` is **not** passed on, because `-p` would always use it and bill it
-  instead of your subscription (decision B).
+  instead of your subscription (decision B). Claude Code can also take a key from its own
+  settings, so each draft first asks `claude auth status` and sends nothing unless your
+  subscription is used (found in 13.4, ADR-0022).
 - **Reading the answer:** exit code, then `is_error`, then `structured_output`. A missing
   `structured_output` is an error. `result` text is never parsed as a plan.
 - **No retry.** A failed run shows the reason; you click again.
@@ -296,6 +300,7 @@ crates/worklog-jira/       NEW  connection check, ticket list, read/post/remove 
 crates/worklog-drafting/   NEW  input.rs   document + tickets → JSON for Claude (pure)
                                 plan.rs    plan schema, checks, joining, times (pure)
                                 claude.rs  find, status, run
+                                process.rs one program with its children, within limits
 crates/worklog-http        + WriteClient, Basic auth
 crates/worklog-credentials + CredentialProvider::Jira
 crates/worklog-storage     + migration 0010, jira.rs

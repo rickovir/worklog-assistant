@@ -69,23 +69,28 @@ fn direct_dependencies_hold_no_credentials_or_storage() {
             "serde",
             "serde_json",
             "thiserror",
+            "tracing",
+            "windows-sys",
             "worklog-exporter"
         ]
     );
 }
 
 #[test]
-fn the_sources_never_name_credentials_or_storage() {
+fn the_sources_never_name_credentials_or_storage_and_only_the_runner_does_io() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     for file in std::fs::read_dir(src).expect("src exists") {
         let path = file.expect("readable").path();
         let text = std::fs::read_to_string(&path).expect("readable");
-        for forbidden in [
-            "worklog_credentials",
-            "worklog_storage",
-            "std::process",
-            "std::fs",
-        ] {
+        let mut forbidden = vec!["worklog_credentials", "worklog_storage"];
+        // Only the Claude runner starts a program, and everything else is pure.
+        if !["claude.rs", "process.rs"]
+            .iter()
+            .any(|name| path.ends_with(name))
+        {
+            forbidden.extend(["std::process", "std::fs", "std::env", "std::thread"]);
+        }
+        for forbidden in forbidden {
             assert!(
                 !text.contains(forbidden),
                 "{forbidden} in {}",

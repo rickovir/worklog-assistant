@@ -43,7 +43,7 @@ pub(crate) fn cut(text: &str, max: usize) -> (String, bool) {
 }
 
 /// A short one-line text to show you.
-fn one_line(text: &str, max: usize) -> String {
+pub(crate) fn one_line(text: &str, max: usize) -> String {
     cut(&clean_comment(text).replace('\n', " "), max).0
 }
 

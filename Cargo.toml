@@ -14,6 +14,7 @@ publish = false
 worklog-core = { path = "crates/worklog-core" }
 worklog-correlation = { path = "crates/worklog-correlation" }
 worklog-credentials = { path = "crates/worklog-credentials" }
+worklog-drafting = { path = "crates/worklog-drafting" }
 worklog-evidence = { path = "crates/worklog-evidence" }
 worklog-exporter = { path = "crates/worklog-exporter" }
 worklog-git = { path = "crates/worklog-git" }

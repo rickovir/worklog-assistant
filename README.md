@@ -21,7 +21,8 @@ dark theme, or the one you choose in Settings:
 - **Projects**: projects with their repositories and aliases, and category rules.
 - **Sources**: Local Git, GitHub, GitLab Self-Managed, and a Jira Cloud site (reading your
   tickets only, for now; ADR-0022).
-- **Settings**: theme, privacy rules and About.
+- **Settings**: theme, privacy rules, Claude Code (whether it is installed and signed in, its
+  path and the model; drafting itself comes later, ADR-0022) and About.
 
 Today, Review and Activity show one day: navigate with previous/next (Alt+Left/Right),
 Today (T) or the date picker. Day boundaries and all totals are computed in Rust
@@ -54,7 +55,7 @@ descriptions or comment text, file paths, full SHAs or other people.
 crates/worklog-core             domain models, config, privacy policy, ports, daily reporting
 crates/worklog-correlation      time correlation: ledger, categories, suggestions (ADR-0018), no I/O
 crates/worklog-credentials      connection tokens in Windows Credential Manager (ADR-0012)
-crates/worklog-drafting         Jira worklog drafts: input for Claude, plan checks, times (ADR-0022), no I/O
+crates/worklog-drafting         Jira worklog drafts: input for Claude, claude.exe runner, plan checks, times (ADR-0022)
 crates/worklog-evidence         development evidence domain model (ADR-0008), no I/O
 crates/worklog-git              local Git collector: discovery, safe git.exe runner (ADR-0013)
 crates/worklog-github           GitHub REST connector: pull requests, reviews, comments (ADR-0015)
