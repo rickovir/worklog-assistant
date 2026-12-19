@@ -1,6 +1,6 @@
 [package]
 name = "worklog-http"
-description = "Read-only HTTPS client for provider connectors: ureq 3.6.0 with Windows certificate verification (ADR-0009, ADR-0015)"
+description = "HTTPS clients for provider connectors, reading and writing apart: ureq 3.6.0 with Windows certificate verification (ADR-0009, ADR-0015, ADR-0022)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64.workspace = true
 chrono.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

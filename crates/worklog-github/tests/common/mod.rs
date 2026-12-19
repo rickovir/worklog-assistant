@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use worklog_credentials::{CredentialName, CredentialProvider, MemoryCredentialStore, Secret};
 use worklog_evidence::{ProviderAccount, RemoteRepositoryKey};
 use worklog_github::{API_BASE, GitHubApi, SyncOptions, WaitPolicy, Waiter, sync_github};
-use worklog_http::{HttpClient, HttpError, HttpResponse};
+use worklog_http::{Auth, HttpClient, HttpError, HttpResponse};
 use worklog_storage::{EvidenceSourceId, NewEvidenceSource, SqliteStore};
 
 pub const TOKEN: &str = "github_pat_TestTokenMustNeverLeak_0123456789";
@@ -139,7 +139,7 @@ impl HttpClient for FakeGitHub {
         &self,
         url: &str,
         headers: &[(&str, &str)],
-        token: Option<&Secret>,
+        auth: Option<Auth<'_>>,
     ) -> Result<HttpResponse, HttpError> {
         assert!(url.starts_with(API_BASE), "only api.github.com: {url}");
         assert!(
@@ -148,7 +148,7 @@ impl HttpClient for FakeGitHub {
                 .any(|(n, v)| *n == "X-GitHub-Api-Version" && *v == "2022-11-28"),
             "versioned API"
         );
-        if token.map(Secret::expose) != Some(TOKEN) {
+        if !matches!(auth, Some(Auth::Bearer(token)) if token.expose() == TOKEN) {
             *self.bad_token.lock().unwrap() = true;
         }
         let path = &url[API_BASE.len()..];

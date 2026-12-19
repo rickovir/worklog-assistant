@@ -187,8 +187,9 @@ impl SqliteStore {
         self.purge_source(source)
     }
 
-    /// This app's credentials that no connection refers to (left by an interrupted add or
-    /// remove). Callers may delete them.
+    /// This app's GitHub and GitLab credentials that no connection refers to (left by an
+    /// interrupted add or remove). Callers may delete them. Jira credentials are left out:
+    /// they never belong to an evidence source, so this cannot tell whether one is in use.
     ///
     /// # Errors
     /// [`StoreError::Backend`] when the credential store or the database fails.
@@ -198,7 +199,11 @@ impl SqliteStore {
     ) -> Result<Vec<CredentialName>, StoreError> {
         let mut orphans = Vec::new();
         for name in credentials.list().map_err(credential_error)? {
-            if !self.credential_name_in_use(&name)? {
+            let evidence_source = match name.provider() {
+                CredentialProvider::GitHub | CredentialProvider::GitLab => true,
+                CredentialProvider::Jira => false,
+            };
+            if evidence_source && !self.credential_name_in_use(&name)? {
                 orphans.push(name);
             }
         }

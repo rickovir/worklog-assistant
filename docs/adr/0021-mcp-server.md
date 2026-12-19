@@ -1,6 +1,7 @@
 # ADR-0021: A read-only MCP server for Claude
 
-- Status: Accepted (Stage 11.1 implemented: shared snapshot code; server in progress)
+- Status: Accepted, paused after Stage 11.2 (the library crate exists, the server does not).
+  ADR-0022 drafts and posts Jira worklogs inside the app instead
 - Date: 2026-12-17
 - Builds on: ADR-0003 (read-only connections, WAL), ADR-0007 (export contract),
   ADR-0019 (approved entries, 1.1), ADR-0020 (development activity, 1.2)

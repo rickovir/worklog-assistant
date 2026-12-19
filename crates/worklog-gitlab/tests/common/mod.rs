@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use worklog_credentials::{CredentialName, CredentialProvider, MemoryCredentialStore, Secret};
 use worklog_evidence::{GitLabInstance, ProviderAccount, RemoteRepositoryKey};
 use worklog_gitlab::{GitLabApi, GitLabSyncReport, SyncOptions, WaitPolicy, Waiter, sync_gitlab};
-use worklog_http::{HttpClient, HttpError, HttpResponse};
+use worklog_http::{Auth, HttpClient, HttpError, HttpResponse};
 use worklog_storage::{EvidenceSourceId, NewEvidenceSource, SqliteStore};
 
 pub const TOKEN: &str = "glpat-TestTokenMustNeverLeak_0123456789";
@@ -189,7 +189,7 @@ impl HttpClient for FakeGitLab {
         &self,
         url: &str,
         headers: &[(&str, &str)],
-        token: Option<&Secret>,
+        auth: Option<Auth<'_>>,
     ) -> Result<HttpResponse, HttpError> {
         assert!(url.contains("/api/v4/"), "REST API v4 only: {url}");
         assert!(
@@ -201,10 +201,10 @@ impl HttpClient for FakeGitLab {
         for forbidden in ["/diffs", "/changes", "/raw", "/repository/files", "/blobs"] {
             assert!(!url.contains(forbidden), "never requests code: {url}");
         }
-        self.tokens
-            .lock()
-            .unwrap()
-            .push(token.map(|t| t.expose().to_owned()).unwrap_or_default());
+        self.tokens.lock().unwrap().push(match auth {
+            Some(Auth::Bearer(token)) => token.expose().to_owned(),
+            other => format!("{other:?}"),
+        });
         let (route, after) = strip_updated_after(url);
         if let Some(after) = after {
             self.updated_after.lock().unwrap().push(after);

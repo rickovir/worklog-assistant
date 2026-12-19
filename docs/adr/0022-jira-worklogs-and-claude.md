@@ -1,0 +1,104 @@
+# ADR-0022: Jira worklogs from approved entries, drafted by Claude
+
+- Status: Accepted (Stage 13.1 implemented: reading Jira; nothing can write or call Claude
+  yet)
+- Date: 2026-12-19
+- Builds on: ADR-0012 (credentials), ADR-0015 (connector structure), ADR-0018 (entries)
+- Amends: ADR-0009 ("all connectors are read-only", "`git.exe` is the only external
+  program")
+- Reverses: "no AI inside the app" and "no Jira writes" (`docs/proposals/phase-5-mcp-server.md`
+  §11, and the approach of ADR-0021)
+- Proposal: `docs/proposals/phase-6-jira-worklogs.md` (decisions A–J approved as recommended
+  on 2026-12-19)
+
+## Context
+
+You log approved work to Jira by hand. ADR-0021 chose an MCP server so that Claude could
+*read* your entries in another program; the matching and the posting would still happen
+outside the app. You want to go from approved entries to Jira worklogs inside the app.
+
+That needs two things earlier decisions ruled out: calling an AI and changing data in
+another system. Both are allowed here only within the limits below.
+
+## Decisions
+
+### Claude proposes, you decide, the app posts
+
+- Every Claude call and every post follows a click. Nothing is scheduled or runs in the
+  background.
+- Claude has no tools, never sees the Jira token, email or site, and cannot reach Jira.
+- Claude returns entry ids and never a time. Dates, start times and durations come from
+  your approved entries. Its answer is untrusted input, checked before you see it.
+- The flow also works without Claude, by choosing tickets by hand.
+
+### Claude runs as `claude.exe` (decisions A–C)
+
+- The app starts the installed Claude Code program with `-p` and your own login, under the
+  rules ADR-0013 sets for Git: a real `.exe` found by path, no shell, no console window, a
+  timeout, an output cap and an environment allowlist. `ANTHROPIC_API_KEY` is not passed on.
+- It is the **second and only other** external program. ADR-0009's rule becomes: `git.exe`
+  for collecting, `claude.exe` for drafting, nothing else.
+- What is sent is listed in §4 of the proposal. Window titles, app names and sessions are
+  never sent.
+
+### Reading and writing are separate types
+
+- `worklog-http` keeps `HttpClient` with `GET` only. `WriteClient` (`POST`, `DELETE`) is a
+  separate trait with its own implementation, `UreqWriteClient`; no type implements both.
+  The GitHub and GitLab connectors take an `HttpClient`, so they cannot write. A test
+  checks that their sources never name the writing client.
+- Writes never follow a redirect (it is an error), are never retried by the client, and
+  each uses a new connection, so a stale one cannot leave the outcome unclear.
+- How a request signs in is a value, `Auth`: `Bearer` for GitHub and GitLab, sent as
+  before, and `Basic` for Jira. Every buffer holding the token is zeroed, the header is
+  marked sensitive, and `Debug` shows neither token nor user name.
+- The rest of ADR-0009 holds for both: `https` only, the Windows certificate store, no way
+  to skip verification, no tokens, bodies or query strings in logs.
+- ADR-0009's rule becomes: the GitHub, GitLab and Git connectors are read-only; the Jira
+  connector writes worklogs, and nothing else, after you confirm (decisions F and G).
+
+### The Jira connection
+
+- One Jira Cloud site, `<name>.atlassian.net`. Other hosts are refused, so a token cannot
+  go to a mistyped address. The token is stored as `WorklogAssistant/jira/<site>`
+  (ADR-0012).
+- Tokens **with scopes** use `https://api.atlassian.com/ex/jira/{cloudId}`, tokens
+  without use the site. The app cannot tell them apart, so you say which it is. A token
+  without scopes gets a warning: it can do everything you can.
+- The scopes needed are `read:jira-user` and `read:jira-work`, and `write:jira-work` once
+  the app posts.
+- The cloud ID comes from `https://<site>/_edge/tenant_info`, asked **without** the token.
+  Atlassian documents it in a support article only, so the ID is kept once found and can
+  be entered by hand.
+- **Signing in comes first.** Jira also answers ticket requests anonymously, so a rejected
+  token could look like an empty list. `GET /rest/api/3/myself` must succeed before any
+  ticket request.
+- A 401 says the token may have expired. After a successful sign-in with a scoped token, a
+  401 is reported as the missing scope instead.
+- Ticket lists hold at most 200 tickets and say when there are more. Only summary, type,
+  status and parent are requested; descriptions, comments and people are not.
+- Errors are written by the app and never quote Jira's response.
+- Rate limits and retries follow the GitHub connector, for `GET` only.
+
+### Never posting twice
+
+A worklog is saved before it is sent. After a timeout, a lost connection or a 5xx its state
+is `unknown`, and it is never resent automatically; a random post id stored with the
+worklog in Jira lets you check (§6 of the proposal).
+
+### The MCP server is paused (decision J)
+
+Stage 11 stops after 11.2. `worklog-mcp` stays as it is, as a library without a program.
+
+## Consequences
+
+- Work data leaves the machine in two new ways, to Anthropic and to Jira, each time
+  because you asked for it.
+- `worklog-jira` reads only until Stage 13.6; a test in the crate enforces this and must be
+  changed deliberately then.
+- A site reached only through its own domain or on Atlassian's government cloud cannot be
+  connected.
+- Jira credentials are not evidence sources, so `orphaned_credentials` skips them; the Jira
+  connection has to clean up its own (Stage 13.2).
+- Giving the app to other people needs another look at Claude's terms: this design relies
+  on your own login on your own machine.

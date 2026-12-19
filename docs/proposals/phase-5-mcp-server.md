@@ -4,10 +4,11 @@
   2026-12-16: all as proposed except B (window titles follow the app's setting, with an
   opt-out flag). Updated 2026-12-17 for Stage 12 (§13): development activity behind
   `--include-development-activity` (Stage 12 decision G), ADR number 0021. Stage 11.1 done
-  (ADR-0021, `worklog_exporter::snapshot`, commit `b285d5e`). Stage 11.2 done, not
-  committed: `crates/worklog-mcp` as a library (config, `source`, `views`, `query`) with
+  (ADR-0021, `worklog_exporter::snapshot`, commit `b285d5e`). Stage 11.2 done (commit
+  `8c82a66`): `crates/worklog-mcp` as a library (config, `source`, `views`, `query`) with
   view, validation, privacy, size, read-only, schema-skew and dependency tests; no `rmcp`
-  yet. 11.3 next.
+  yet. **11.3–11.5 are paused** since 2026-12-19 (decision J of `phase-6-jira-worklogs.md`,
+  ADR-0022), which also reverses the "no Jira writes" and "no AI inside the app" of §11.
 - Date: 2026-12-16
 - Scope: a separate, read-only **MCP server** that lets Claude Desktop and Claude Code
   read your recorded work and your approved entries, so Claude can help you draft

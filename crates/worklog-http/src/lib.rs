@@ -1,20 +1,29 @@
-//! Read-only HTTPS client for provider connectors (ADR-0009, ADR-0015).
+//! HTTPS clients for provider connectors (ADR-0009, ADR-0015, ADR-0022).
 //!
-//! - [`HttpClient`] is the port connectors use: one `GET`, a response with status,
+//! - [`HttpClient`] is the port connectors read with: one `GET`, a response with status,
 //!   headers and a size-capped text body. Tests use fakes of it, so no connector test
 //!   needs the network.
 //! - [`UreqClient`] is the implementation: `ureq` 3.6.0 (pinned exactly), certificates
 //!   checked against the Windows certificate store through `rustls-platform-verifier`,
 //!   `https` only, a global timeout, no automatic error statuses, and the token sent only
 //!   to the same host when a redirect is followed.
+//! - [`WriteClient`] and [`UreqWriteClient`] are the separate port and implementation for
+//!   `POST` and `DELETE`. [`UreqClient`] does not implement the trait, so a connector that
+//!   is given an [`HttpClient`] cannot write. Writes follow no redirect, are never
+//!   retried here, and each uses a new connection.
 //!
 //! There is no way to switch certificate verification off. Tokens arrive as a
-//! [`Secret`], are copied once into a zeroed-on-drop buffer for the `Authorization`
-//! header, and that header is marked sensitive. URLs are logged without their query
+//! [`Secret`] inside [`Auth`], are copied only into zeroed-on-drop buffers for the
+//! `Authorization` header, and that header is marked sensitive. URLs are logged without their query
 //! string; bodies and tokens are never logged.
 #![forbid(unsafe_code)]
 
+mod auth;
 mod wait;
+mod write;
+
+pub use auth::Auth;
+pub use write::{UreqWriteClient, WriteClient};
 
 pub use wait::{SystemWaiter, WaitPolicy, Waiter};
 
@@ -22,11 +31,9 @@ use std::fmt;
 use std::time::Duration;
 
 use thiserror::Error;
-use ureq::config::RedirectAuthHeaders;
-use ureq::http::HeaderValue;
+use ureq::config::{ConfigBuilder, RedirectAuthHeaders};
 use ureq::tls::{RootCerts, TlsConfig};
-use worklog_credentials::Secret;
-use zeroize::Zeroizing;
+use ureq::typestate::AgentScope;
 
 /// `User-Agent` sent with every request (GitHub requires one).
 pub const USER_AGENT: &str = concat!("WorklogAssistant/", env!("CARGO_PKG_VERSION"));
@@ -121,6 +128,10 @@ pub enum HttpError {
         /// The limit.
         limit: u64,
     },
+    /// A user name for Basic authentication that cannot be sent: empty, or with a colon or
+    /// a control character.
+    #[error("the user name cannot be used to sign in")]
+    InvalidUserName,
     /// Anything else.
     #[error("unexpected network error")]
     Other,
@@ -139,6 +150,7 @@ impl HttpError {
             Self::Proxy => "proxy",
             Self::Redirect => "redirect",
             Self::TooLarge { .. } => "response_too_large",
+            Self::InvalidUserName => "invalid_user_name",
             Self::Other => "network",
         }
     }
@@ -146,8 +158,8 @@ impl HttpError {
 
 /// One read-only HTTP client.
 pub trait HttpClient: fmt::Debug + Send + Sync {
-    /// Sends `GET url` with `headers`, and `Authorization: Bearer <token>` when a token
-    /// is given. Any status is a response, not an error.
+    /// Sends `GET url` with `headers`, and an `Authorization` header when `auth` is given.
+    /// Any status is a response, not an error.
     ///
     /// # Errors
     /// [`HttpError`] when no response was received.
@@ -155,7 +167,7 @@ pub trait HttpClient: fmt::Debug + Send + Sync {
         &self,
         url: &str,
         headers: &[(&str, &str)],
-        token: Option<&Secret>,
+        auth: Option<Auth<'_>>,
     ) -> Result<HttpResponse, HttpError>;
 }
 
@@ -195,25 +207,56 @@ impl UreqClient {
     /// `NO_PROXY`) from the environment, and `timeout` for each whole request.
     #[must_use]
     pub fn new(timeout: Duration) -> Self {
-        let config = ureq::Agent::config_builder()
-            .tls_config(
-                TlsConfig::builder()
-                    .root_certs(RootCerts::PlatformVerifier)
-                    .build(),
-            )
-            .proxy(ureq::Proxy::try_from_env())
-            .https_only(true)
-            .http_status_as_error(false)
+        let config = base_config(timeout)
             .max_redirects(5)
             .redirect_auth_headers(RedirectAuthHeaders::SameHost)
-            .user_agent(USER_AGENT)
-            .timeout_global(Some(timeout))
             .build();
         Self {
             agent: ureq::Agent::new_with_config(config),
             body_limit: DEFAULT_BODY_LIMIT,
         }
     }
+}
+
+/// What reading and writing share: Windows certificate store, environment proxies,
+/// `https` only, statuses as responses, `timeout` for the whole request.
+fn base_config(timeout: Duration) -> ConfigBuilder<AgentScope> {
+    ureq::Agent::config_builder()
+        .tls_config(
+            TlsConfig::builder()
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
+        .proxy(ureq::Proxy::try_from_env())
+        .https_only(true)
+        .http_status_as_error(false)
+        .user_agent(USER_AGENT)
+        .timeout_global(Some(timeout))
+}
+
+/// Status, text headers and the size-capped body.
+fn read_response(
+    mut response: ureq::http::Response<ureq::Body>,
+    limit: u64,
+) -> Result<HttpResponse, HttpError> {
+    let status = response.status().as_u16();
+    let headers = response
+        .headers()
+        .iter()
+        .filter_map(|(name, value)| {
+            value
+                .to_str()
+                .ok()
+                .map(|value| (name.as_str().to_owned(), value.to_owned()))
+        })
+        .collect();
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(limit)
+        .read_to_string()
+        .map_err(|err| map_error(err, limit))?;
+    Ok(HttpResponse::new(status, headers, body))
 }
 
 fn map_error(err: ureq::Error, limit: u64) -> HttpError {
@@ -238,7 +281,7 @@ impl HttpClient for UreqClient {
         &self,
         url: &str,
         headers: &[(&str, &str)],
-        token: Option<&Secret>,
+        auth: Option<Auth<'_>>,
     ) -> Result<HttpResponse, HttpError> {
         if !is_https(url) {
             return Err(HttpError::NotHttps);
@@ -247,36 +290,14 @@ impl HttpClient for UreqClient {
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
-        if let Some(token) = token {
-            // One copy of the token, zeroed when dropped; ureq keeps its own copy inside
-            // the header value, which is marked sensitive.
-            let bearer = Zeroizing::new(format!("Bearer {}", token.expose()));
-            let mut value = HeaderValue::from_str(&bearer).map_err(|_| HttpError::Other)?;
-            value.set_sensitive(true);
-            request = request.header("Authorization", value);
+        if let Some(auth) = auth {
+            request = request.header("Authorization", auth.header_value()?);
         }
         tracing::debug!(url = loggable_url(url), "GET");
-        let mut response = request
+        let response = request
             .call()
             .map_err(|err| map_error(err, self.body_limit))?;
-        let status = response.status().as_u16();
-        let headers = response
-            .headers()
-            .iter()
-            .filter_map(|(name, value)| {
-                value
-                    .to_str()
-                    .ok()
-                    .map(|value| (name.as_str().to_owned(), value.to_owned()))
-            })
-            .collect();
-        let body = response
-            .body_mut()
-            .with_config()
-            .limit(self.body_limit)
-            .read_to_string()
-            .map_err(|err| map_error(err, self.body_limit))?;
-        Ok(HttpResponse::new(status, headers, body))
+        read_response(response, self.body_limit)
     }
 }
 
@@ -284,6 +305,8 @@ impl HttpClient for UreqClient {
 mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
+
+    use worklog_credentials::Secret;
 
     use super::*;
 
@@ -323,7 +346,7 @@ mod tests {
             "api.github.com/user",
         ] {
             assert_eq!(
-                client.get(url, &[], Some(&token)),
+                client.get(url, &[], Some(Auth::Bearer(&token))),
                 Err(HttpError::NotHttps),
                 "{url}"
             );

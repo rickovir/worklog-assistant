@@ -58,6 +58,7 @@ crates/worklog-git              local Git collector: discovery, safe git.exe run
 crates/worklog-github           GitHub REST connector: pull requests, reviews, comments (ADR-0015)
 crates/worklog-gitlab           GitLab Self-Managed REST connector: merge requests, notes, approvals (ADR-0016)
 crates/worklog-http             pinned HTTPS client (ureq, Windows certificate store) (ADR-0009)
+crates/worklog-jira             Jira Cloud REST connector: connection check, tickets; reading only (ADR-0022)
 crates/worklog-storage          SQLite (rusqlite): migrations, repositories, concurrency
 crates/worklog-exporter         versioned JSON export contract (v1), atomic file write
 crates/worklog-tracker          session lifecycle, aggregation, recovery (no Tauri/Win32)

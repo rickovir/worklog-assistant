@@ -18,7 +18,7 @@ use std::time::Duration;
 use chrono::{DateTime, TimeZone, Utc};
 use serde::de::DeserializeOwned;
 use worklog_credentials::Secret;
-use worklog_http::{HttpClient, HttpError, HttpResponse, WaitPolicy, Waiter, loggable_url};
+use worklog_http::{Auth, HttpClient, HttpError, HttpResponse, WaitPolicy, Waiter, loggable_url};
 
 /// Re-exported from `worklog-http`, where the GitLab connector shares them.
 pub use worklog_http::SystemWaiter;
@@ -255,7 +255,9 @@ impl<'a> GitHubApi<'a> {
         let mut rate_waits = 0;
         loop {
             self.requests.set(self.requests.get() + 1);
-            let result = self.http.get(&url, &headers, Some(self.token));
+            let result = self
+                .http
+                .get(&url, &headers, Some(Auth::Bearer(self.token)));
             let retry_server = |failures: u32| failures < self.policy.server_retries;
             let response = match result {
                 Ok(response) => response,

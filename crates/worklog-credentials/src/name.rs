@@ -16,15 +16,18 @@ pub enum CredentialProvider {
     GitHub,
     /// A GitLab Self-Managed instance.
     GitLab,
+    /// A Jira Cloud site (ADR-0022).
+    Jira,
 }
 
 impl CredentialProvider {
-    /// `github` or `gitlab`, as used in names and in the database.
+    /// `github`, `gitlab` or `jira`, as used in names and in the database.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::GitHub => "github",
             Self::GitLab => "gitlab",
+            Self::Jira => "jira",
         }
     }
 
@@ -32,6 +35,7 @@ impl CredentialProvider {
         match text {
             "github" => Some(Self::GitHub),
             "gitlab" => Some(Self::GitLab),
+            "jira" => Some(Self::Jira),
             _ => None,
         }
     }
@@ -154,6 +158,12 @@ mod tests {
         assert_eq!(CredentialName::parse(gitlab.as_str()).unwrap(), gitlab);
         let ipv6 = CredentialName::new(CredentialProvider::GitLab, "[fd00::1]:8443").unwrap();
         assert_eq!(CredentialName::parse(ipv6.as_str()).unwrap(), ipv6);
+        let jira = CredentialName::new(CredentialProvider::Jira, "demo.atlassian.net").unwrap();
+        assert_eq!(jira.as_str(), "WorklogAssistant/jira/demo.atlassian.net");
+        assert_eq!(jira.connection_id(), "demo.atlassian.net");
+        let parsed = CredentialName::parse(jira.as_str()).unwrap();
+        assert_eq!(parsed, jira);
+        assert_eq!(parsed.provider(), CredentialProvider::Jira);
     }
 
     #[test]
@@ -165,6 +175,8 @@ mod tests {
             "LegacyGeneric:target=GitHub - https://api.github.com/me",
             "WorklogAssistant/github",
             "WorklogAssistant/bitbucket/x",
+            "WorklogAssistant/Jira/demo.atlassian.net",
+            "WorklogAssistant/jira/",
             "worklogassistant/github/github.com",
             "WorklogAssistant/github/",
             "WorklogAssistant/github/GitHub.com",

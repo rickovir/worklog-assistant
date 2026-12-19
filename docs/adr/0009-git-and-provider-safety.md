@@ -2,6 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-12-08
+- Amended by: ADR-0022 (a Jira connector that may write worklogs; `claude.exe` as a second
+  external program)
 
 ## Context
 
@@ -27,7 +29,7 @@ recorded here. The evidence model is in ADR-0008.
 
 ### Running Git
 
-- `git.exe` is the only external program.
+- `git.exe` is the only external program. *(ADR-0022 adds `claude.exe`, for drafting only.)*
   - It is found once by absolute path (PATH, or a path set in settings), confirmed with
     `--version`, and shown in settings.
   - It is run directly, never through a shell, without a console window, with a timeout
@@ -140,7 +142,8 @@ recorded here. The evidence model is in ADR-0008.
 
 ### Provider behaviour
 
-- All connectors are read-only and use only GET.
+- All connectors are read-only and use only GET. *(ADR-0022: still true for GitHub and
+  GitLab, which have no writing client; the Jira connector may add and remove worklogs.)*
 - Requests go one at a time.
   - The client honours `retry-after`, waits for `x-ratelimit-reset` when the remaining
     quota is 0, and treats any 429 as "wait" with backoff.

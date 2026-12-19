@@ -25,6 +25,7 @@ worklog-tracker = { path = "crates/worklog-tracker" }
 worklog-windows-monitor = { path = "crates/worklog-windows-monitor" }
 
 # External crates
+base64 = { version = "0.23", default-features = false }
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std", "serde"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }

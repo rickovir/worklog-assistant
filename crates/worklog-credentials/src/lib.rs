@@ -1,6 +1,6 @@
 //! Connection tokens for Worklog Assistant (ADR-0012).
 //!
-//! Tokens for GitHub and GitLab Self-Managed connections live in the Windows Credential
+//! Tokens for GitHub, GitLab Self-Managed and Jira Cloud connections live in the Windows Credential
 //! Manager of the current user, never in SQLite, logs, errors or exports. The database
 //! stores only a [`CredentialName`] (`WorklogAssistant/<provider>/<connection-id>`).
 //!

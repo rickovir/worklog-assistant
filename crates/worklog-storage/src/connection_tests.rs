@@ -311,6 +311,9 @@ fn orphaned_credentials_are_found() {
         .unwrap();
     let orphan = CredentialName::new(CredentialProvider::GitLab, "gone.example.com").unwrap();
     credentials.put(&orphan, None, &secret("stale")).unwrap();
+    // A Jira token is never an evidence source's, so it is not reported for deletion.
+    let jira = CredentialName::new(CredentialProvider::Jira, "demo.atlassian.net").unwrap();
+    credentials.put(&jira, None, &secret("jira")).unwrap();
     assert_eq!(store.orphaned_credentials(&credentials).unwrap(), [orphan]);
 }
 

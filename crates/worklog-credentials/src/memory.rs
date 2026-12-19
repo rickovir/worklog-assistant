@@ -141,6 +141,8 @@ mod tests {
             name(CredentialProvider::GitLab, "scm.example.com"),
             name(CredentialProvider::GitLab, "scm.example.com:8443"),
             name(CredentialProvider::GitLab, "scm.example.com:9443"),
+            name(CredentialProvider::Jira, "github.com"),
+            name(CredentialProvider::Jira, "demo.atlassian.net"),
         ];
         for (i, name) in names.iter().enumerate() {
             store

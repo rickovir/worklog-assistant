@@ -92,6 +92,7 @@ fn providers_and_gitlab_instances_never_collide() {
         unique(CredentialProvider::GitLab, "multi.example.com"),
         unique(CredentialProvider::GitLab, "multi.example.com:8443"),
         unique(CredentialProvider::GitLab, "multi.example.com:9443"),
+        unique(CredentialProvider::Jira, "multi.atlassian.net"),
     ];
     let _cleanup = Cleanup(names.clone());
     let mut store = WindowsCredentialStore::new();
