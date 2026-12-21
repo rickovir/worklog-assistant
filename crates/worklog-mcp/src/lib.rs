@@ -1,18 +1,21 @@
 //! Read-only MCP server for Worklog Assistant (ADR-0021).
 //!
-//! Stage 11.2 is the library behind the server, without any MCP SDK:
+//! The library behind the `worklog-mcp` program (`src/main.rs`):
 //! - [`config`]: the command-line flags, what is exposed ([`Exposure`]) and where the
 //!   database is.
 //! - [`source`]: one read-only open and one read snapshot per call, built into the export
 //!   document by `worklog_exporter::document_from_store`, as the desktop export does.
 //! - [`query`]: pure functions from that document to the tool responses in [`views`],
 //!   with privacy stripping, review states, grouping, warnings and size limits.
+//! - [`server`]: the MCP server with its four tools, the only module that uses the MCP SDK
+//!   (`rmcp`).
 //!
 //! Nothing here writes to the database or starts tracking.
 #![forbid(unsafe_code)]
 
 pub mod config;
 pub mod query;
+pub mod server;
 pub mod source;
 pub mod views;
 

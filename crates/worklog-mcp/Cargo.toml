@@ -7,17 +7,24 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# Stage 11.2: the library only (configuration, the read-only source and the views).
-# The `worklog-mcp` binary, `rmcp` and `tokio` come in Stage 11.3.
 [lib]
 path = "src/lib.rs"
 
+[[bin]]
+name = "worklog-mcp"
+path = "src/main.rs"
+
 [dependencies]
 chrono.workspace = true
+iana-time-zone = "0.1"
+rmcp.workspace = true
 schemars = { version = "1.2", features = ["chrono04"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 worklog-core.workspace = true
 worklog-exporter.workspace = true
 worklog-storage.workspace = true
@@ -26,6 +33,7 @@ worklog-storage.workspace = true
 chrono-tz.workspace = true
 rusqlite.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["io-util", "time"] }
 worklog-correlation.workspace = true
 worklog-credentials.workspace = true
 worklog-evidence.workspace = true

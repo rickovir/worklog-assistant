@@ -46,9 +46,19 @@ fn nothing_that_tracks_monitors_or_connects_is_linked() {
         "worklog-git",
         "worklog-github",
         "worklog-gitlab",
+        "worklog-jira",
+        "worklog-drafting",
+        // An HTTP client or server, or a TLS stack: `rmcp` has all of them behind features
+        // that must stay off.
         "reqwest",
         "ureq",
         "hyper",
+        "http",
+        "tower-service",
+        "rustls",
+        "native-tls",
+        // `rmcp`'s client side, which could start other programs.
+        "process-wrap",
     ] {
         assert!(!all.iter().any(|c| c == forbidden), "{forbidden} is linked");
     }
@@ -63,18 +73,19 @@ fn direct_dependencies_are_the_ones_the_proposal_names() {
         .collect();
     let allowed = [
         "chrono",
+        // Names the OS time zone, as in the desktop export.
+        "iana-time-zone",
+        "rmcp",
         "schemars",
         "serde",
         "serde_json",
         "thiserror",
-        "worklog-core",
-        "worklog-exporter",
-        "worklog-storage",
-        // Stage 11.3.
-        "rmcp",
         "tokio",
         "tracing",
         "tracing-subscriber",
+        "worklog-core",
+        "worklog-exporter",
+        "worklog-storage",
     ];
     for name in &direct {
         assert!(

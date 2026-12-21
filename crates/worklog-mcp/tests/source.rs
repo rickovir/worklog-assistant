@@ -5,14 +5,16 @@
 
 mod common;
 
-use rusqlite::{Connection, OpenFlags, types::ValueRef};
+use rusqlite::{Connection, OpenFlags};
 use worklog_exporter::{Contents, DateRange};
 use worklog_mcp::{
     DatabaseState, Detail, Exposure, GroupBy, Source, SourceError, expose, get_day, get_entries,
     list_days,
 };
 
-use common::{Db, TZ, date, empty_db, options, seeded_db, utc};
+use common::{
+    Db, TZ, checksum, data_version, date, empty_db, options, seeded_db, set_user_version, utc,
+};
 
 fn all_flags() -> Exposure {
     Exposure {
@@ -20,48 +22,6 @@ fn all_flags() -> Exposure {
         notes: true,
         development_activity: true,
     }
-}
-
-/// Every row of every table, as text, plus the schema version.
-fn checksum(conn: &Connection) -> Vec<String> {
-    let tables: Vec<String> = conn
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
-        .unwrap()
-        .query_map([], |r| r.get(0))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
-    let mut out = vec![format!(
-        "user_version={}",
-        conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
-            .unwrap()
-    )];
-    for table in tables {
-        let mut stmt = conn.prepare(&format!("SELECT * FROM \"{table}\"")).unwrap();
-        let columns = stmt.column_count();
-        let mut rows = stmt.query([]).unwrap();
-        while let Some(row) = rows.next().unwrap() {
-            let mut line = format!("{table}:");
-            for i in 0..columns {
-                let value = match row.get_ref(i).unwrap() {
-                    ValueRef::Null => "null".to_owned(),
-                    ValueRef::Integer(n) => n.to_string(),
-                    ValueRef::Real(f) => f.to_string(),
-                    ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
-                    ValueRef::Blob(b) => format!("{b:?}"),
-                };
-                line.push_str(&value);
-                line.push('|');
-            }
-            out.push(line);
-        }
-    }
-    out
-}
-
-fn data_version(conn: &Connection) -> i64 {
-    conn.query_row("PRAGMA data_version", [], |r| r.get(0))
-        .unwrap()
 }
 
 /// Calls every tool's read for the seeded dates, with every flag on.
@@ -148,11 +108,6 @@ fn a_missing_database_is_reported_and_never_created() {
         0,
         "no -wal or -shm either"
     );
-}
-
-fn set_user_version(db: &Db, version: i64) {
-    let conn = Connection::open(&db.path).unwrap();
-    conn.pragma_update(None, "user_version", version).unwrap();
 }
 
 #[test]
