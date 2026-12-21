@@ -1,6 +1,6 @@
 [package]
 name = "worklog-jira"
-description = "Jira Cloud connector: connection check and ticket list over the REST API, reading only (ADR-0022)"
+description = "Jira Cloud connector: connection check, ticket list and adding worklogs over the REST API (ADR-0022)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

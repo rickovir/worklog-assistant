@@ -84,3 +84,49 @@ pub struct ParentFields {
     #[serde(default)]
     pub summary: Option<String>,
 }
+
+/// `GET /rest/api/3/issue/{key}/worklog`.
+#[derive(Debug, Deserialize)]
+pub struct WorklogPage {
+    pub worklogs: Vec<Worklog>,
+    /// Worklogs on all pages.
+    pub total: usize,
+}
+
+/// A worklog on a ticket. Comments and names are not read.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Worklog {
+    pub id: String,
+    #[serde(default)]
+    pub author: Option<Author>,
+    #[serde(default)]
+    pub started: Option<String>,
+    #[serde(default)]
+    pub time_spent_seconds: Option<i64>,
+    /// Only with `expand=properties`.
+    #[serde(default)]
+    pub properties: Vec<Property>,
+}
+
+/// Who logged it.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Author {
+    #[serde(default)]
+    pub account_id: Option<String>,
+}
+
+/// A worklog property.
+#[derive(Debug, Deserialize)]
+pub struct Property {
+    pub key: String,
+    #[serde(default)]
+    pub value: serde_json::Value,
+}
+
+/// The answer to a worklog that was added.
+#[derive(Debug, Deserialize)]
+pub struct Added {
+    pub id: String,
+}

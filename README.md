@@ -16,11 +16,12 @@ dark theme, or the one you choose in Settings:
   sessions (interrupted ones flagged), time per application, the active/idle split, a
   timeline per session with sleep gaps, and how much of the day is left to review.
 - **Review**: suggested entries to accept or reject, and your draft and approved entries
-  to edit, split, merge and approve. **Log to Jira…** drafts worklogs from approved entries.
+  to edit, split, merge and approve. **Log to Jira…** turns approved entries into Jira
+  worklogs, and entries that are logged are marked.
 - **Activity**: window activity by project, and time by category from your rules.
 - **Projects**: projects with their repositories and aliases, and category rules.
-- **Sources**: Local Git, GitHub, GitLab Self-Managed, and a Jira Cloud site (reading your
-  tickets only, for now; ADR-0022).
+- **Sources**: Local Git, GitHub, GitLab Self-Managed, and a Jira Cloud site (your tickets,
+  and the worklogs you post; ADR-0022).
 - **Settings**: theme, privacy rules, Claude Code (whether it is installed and signed in, its
   path and the model; ADR-0022) and About.
 
@@ -55,8 +56,16 @@ the exact text for Claude, and sends it only when you press **Draft with Claude*
 Claude Code login is used. You can also go on without Claude and choose the tickets
 yourself. Claude proposes tickets and comments; dates, start times and durations always
 come from your entries. Commit and request titles are sent only with **Include development
-titles** (off by default, remembered). The draft ends with the review, is kept in memory
-only and is gone when you close it. **Nothing is posted to Jira yet.**
+titles** (off by default, remembered). The draft is kept in memory only and is gone when
+you close it.
+
+After the review, **Post N worklogs…** shows the total, the Jira site and any time you
+already logged on those tickets and days, and asks once more. The app then posts one
+worklog at a time and shows the result of each. Jira emails nobody about them. A token with
+scopes needs `write:jira-work` for this. An entry is logged only once: a logged one is left
+out of later drafts. When Jira does not confirm a worklog, the app never sends it again by
+itself; **Check in Jira** looks for it, in the result or later on the Review page. The app
+cannot remove or change a posted worklog yet; do that in Jira.
 
 ## Layout
 
@@ -70,7 +79,7 @@ crates/worklog-git              local Git collector: discovery, safe git.exe run
 crates/worklog-github           GitHub REST connector: pull requests, reviews, comments (ADR-0015)
 crates/worklog-gitlab           GitLab Self-Managed REST connector: merge requests, notes, approvals (ADR-0016)
 crates/worklog-http             pinned HTTPS client (ureq, Windows certificate store) (ADR-0009)
-crates/worklog-jira             Jira Cloud REST connector: connection check, tickets; reading only (ADR-0022)
+crates/worklog-jira             Jira Cloud REST connector: connection check, tickets, adding worklogs (ADR-0022)
 crates/worklog-storage          SQLite (rusqlite): migrations, repositories, concurrency
 crates/worklog-exporter         versioned JSON export contract (v1), atomic file write
 crates/worklog-tracker          session lifecycle, aggregation, recovery (no Tauri/Win32)

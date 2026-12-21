@@ -1,7 +1,7 @@
 // Jira Cloud connection (ADR-0022, Stage 13.2): connect one site with an API token, check
 // access, judge the ticket query by the tickets it finds, replace or remove the token.
-// Everything here only reads from Jira. The token is sent to the app once and kept only in
-// Windows Credential Manager; it is never shown again.
+// Everything here only reads from Jira; worklogs are posted in Log to Jira. The token is
+// sent to the app once and kept only in Windows Credential Manager; it is never shown again.
 import { useEffect, useState } from "react";
 import { KeyRound, ListChecks, ShieldCheck, Ticket, Trash2 } from "lucide-react";
 import {
@@ -65,10 +65,9 @@ function TokenFields({ value, onChange }: { value: EnteredToken; onChange: (valu
         />
         {value.kind === "scoped" ? (
           <p className="max-w-3xl text-xs text-muted">
-            Select the scopes <strong className="font-mono text-fg">read:jira-user</strong> and{" "}
-            <strong className="font-mono text-fg">read:jira-work</strong>.{" "}
-            <span className="font-mono">write:jira-work</span> is needed only once the app can post worklogs, which it
-            cannot do yet.
+            Select the scopes <strong className="font-mono text-fg">read:jira-user</strong>,{" "}
+            <strong className="font-mono text-fg">read:jira-work</strong> and{" "}
+            <strong className="font-mono text-fg">write:jira-work</strong>. The last one is needed only to post worklogs.
           </p>
         ) : (
           <p className="max-w-3xl text-xs text-warn">
@@ -230,7 +229,8 @@ function AccessResult({ access }: { access: JiraAccess }) {
       <AccessTable checks={access.endpoints} />
       <p className="text-xs text-muted">
         {access.timeTracking === true && "Time tracking is on. "}
-        This check only reads, so it cannot tell whether the token may add worklogs.
+        This check only reads, so it cannot tell whether the token may add worklogs. For a token with scopes that takes{" "}
+        <span className="font-mono">write:jira-work</span>.
       </p>
     </div>
   );
@@ -524,9 +524,9 @@ export function JiraPanel({ onError }: { onError: (message: string) => void }) {
       <div className="space-y-2 text-sm text-muted">
         <p className="font-medium text-fg">{connection ? "Connected" : "Not connected"}</p>
         <p className="max-w-3xl">
-          Lists your tickets on one Jira Cloud site, so that approved entries can later be logged to them. For now the
-          app only reads: each ticket&apos;s key, summary, type, status and parent, never its description, comments or
-          other people. Tickets are not stored, and Jira is contacted only when you press a button here.
+          Lists your tickets on one Jira Cloud site, so that approved entries can be logged to them with Log to Jira on
+          the Review page. The app reads each ticket&apos;s key, summary, type, status, parent and worklogs, never its
+          description or comments, and adds only worklogs you confirm. Tickets are not stored.
         </p>
       </div>
 

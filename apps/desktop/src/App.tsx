@@ -65,6 +65,12 @@ export default function App() {
   const [privacyVersion, setPrivacyVersion] = useState(0);
   const [exportOpen, setExportOpen] = useState(false);
   const [logToJiraOpen, setLogToJiraOpen] = useState(false);
+  // Goes up when Log to Jira closes, so Review shows what was logged.
+  const [loggedVersion, setLoggedVersion] = useState(0);
+  const closeLogToJira = () => {
+    setLogToJiraOpen(false);
+    setLoggedVersion((n) => n + 1);
+  };
   const [projectsTab, setProjectsTab] = useState<"projects" | "categories">("projects");
   const [sourcesTab, setSourcesTab] = useState<"git" | "github" | "gitlab" | "jira">("git");
   const [rulePrefill, setRulePrefill] = useState<RulePrefill | null>(null);
@@ -193,7 +199,7 @@ export default function App() {
       content = (
         <DayReviewPanel
           date={date}
-          refreshKey={refreshKey}
+          refreshKey={`${refreshKey}|${loggedVersion}`}
           onError={setError}
           onExport={() => setExportOpen(true)}
           onLogToJira={() => setLogToJiraOpen(true)}
@@ -291,7 +297,8 @@ export default function App() {
                 Your activity stays on this computer, in a local database. Nothing is sent anywhere on its own: GitHub
                 and GitLab are contacted only when you connect them, list or check them, or press Sync now, and only for
                 the repositories and projects you choose. Jira is contacted only when you connect it, check access,
-                show your tickets or get them in Log to Jira, and is only read. Claude Code is asked for its version and
+                show your tickets, use Log to Jira or check a worklog, and the only thing the app changes there is to add
+                the worklogs you confirm. Claude Code is asked for its version and
                 login on this page and in Log to Jira. Work data goes to Anthropic only when you press Draft with Claude
                 there, and you can see exactly what is sent first. Local Git is read with read-only commands and never
                 uses the network.
@@ -339,14 +346,14 @@ export default function App() {
         <LogToJiraDialog
           date={date}
           today={today}
-          onClose={() => setLogToJiraOpen(false)}
+          onClose={closeLogToJira}
           onGoToSources={() => {
-            setLogToJiraOpen(false);
+            closeLogToJira();
             setSourcesTab("jira");
             navigate("sources");
           }}
           onGoToSettings={() => {
-            setLogToJiraOpen(false);
+            closeLogToJira();
             navigate("settings");
           }}
         />

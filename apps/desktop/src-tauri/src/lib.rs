@@ -12,6 +12,7 @@ mod git;
 mod github;
 mod gitlab;
 mod jira;
+mod posting;
 mod projects;
 mod review;
 mod state;
@@ -102,6 +103,11 @@ pub fn run() {
             drafting::draft_without_claude,
             drafting::assign_draft_entries,
             drafting::close_worklog_draft,
+            posting::get_worklog_marks,
+            posting::find_logged_time,
+            posting::post_worklogs,
+            posting::stop_posting,
+            posting::check_worklog,
             projects::get_project_overview,
             projects::create_project,
             projects::update_project,
@@ -158,6 +164,13 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         StoreOptions::default(),
     )?;
     let recovered = recover_interrupted_sessions(&mut store, Utc::now())?;
+    let interrupted = store.mark_interrupted_jira_worklogs(Utc::now())?;
+    if interrupted > 0 {
+        tracing::warn!(
+            interrupted,
+            "worklogs were being sent when the app last closed"
+        );
+    }
 
     let config = TrackerConfig::default();
     config.validate()?;

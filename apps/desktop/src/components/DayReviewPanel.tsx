@@ -693,6 +693,7 @@ export function DayReviewPanel({
           busy={busy}
           act={act}
           showRejected={showRejected}
+          onError={onError}
         />
       </div>
     </div>

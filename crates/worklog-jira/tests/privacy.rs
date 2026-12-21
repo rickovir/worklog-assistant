@@ -1,5 +1,6 @@
 //! What never reaches logs, `Debug` output or errors: the token, the email address, the
-//! query, ticket titles and response bodies. And the crate cannot write yet.
+//! query, ticket titles, comments and response bodies. And that the crate writes worklogs
+//! only.
 //!
 //! One test captures logs in this binary: tracing caches per-callsite interest, so a test
 //! running in parallel without a subscriber could otherwise hide events from this one's.
@@ -13,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use common::*;
 use serde_json::json;
 use worklog_http::HttpError;
-use worklog_jira::{check_access, find_ticket, list_tickets};
+use worklog_jira::{NewWorklog, check_access, find_ticket, list_tickets, post_worklog};
 
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
@@ -61,13 +62,40 @@ fn secrets_and_contents_never_reach_logs_debug_or_errors() {
             for err in [list, scope, offline] {
                 diagnostics.push_str(&format!("{err} {err:?} "));
             }
-            diagnostics.push_str(&format!("{api:?}"));
+            let writer = FakeWriter::new(
+                &endpoint,
+                [
+                    Ok(status(429, &[("Retry-After", "1")])),
+                    Ok(status(400, &[])),
+                    Ok(status(500, &[])),
+                    Err(HttpError::Timeout),
+                ],
+            );
+            let new = NewWorklog {
+                issue_key: "DEMO-12",
+                started: "2026-01-05T09:02:00.000+0700",
+                seconds: 3600,
+                comment: "SECRET_COMMENT",
+                post_id: "SECRET_POST_ID",
+            };
+            for _ in 0..3 {
+                let err = post_worklog(api, &writer, &new).unwrap_err();
+                diagnostics.push_str(&format!("{err:?} "));
+            }
+            diagnostics.push_str(&format!("{new:?} {api:?}"));
         });
     });
 
     let logs = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
     assert!(logs.contains("Jira request failed"), "{logs}");
-    assert!(logs.contains("waiting for the Jira rate limit"), "{logs}");
+    for expected in [
+        "waiting for the Jira rate limit",
+        "Jira refused a worklog",
+        "a worklog was not confirmed",
+        "no answer to a worklog",
+    ] {
+        assert!(logs.contains(expected), "{expected}: {logs}");
+    }
     assert!(diagnostics.contains("JiraApi"), "{diagnostics}");
     for hidden in [
         TOKEN,
@@ -76,21 +104,30 @@ fn secrets_and_contents_never_reach_logs_debug_or_errors() {
         "project",
         "Summary of",
         "SECRET_RESPONSE_TEXT",
+        "SECRET_COMMENT",
+        "SECRET_POST_ID",
     ] {
         assert!(!logs.contains(hidden), "logs contain {hidden:?}: {logs}");
         assert!(!diagnostics.contains(hidden), "{hidden:?}: {diagnostics}");
     }
 }
 
-/// Until Stage 13.6 adds posting, the crate reads only.
+/// The one write is the worklog: a single `POST`, in `worklogs.rs`, to a worklog address.
+/// Removing one (Stage 13.7) must change this test deliberately.
 #[test]
-fn the_crate_does_not_use_the_writing_client() {
+fn the_crate_writes_worklogs_and_nothing_else() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     for entry in std::fs::read_dir(src).unwrap() {
         let path = entry.unwrap().path();
         let text = std::fs::read_to_string(&path).unwrap();
-        for forbidden in ["WriteClient", "post_json", ".delete("] {
-            assert!(!text.contains(forbidden), "{}", path.display());
+        assert!(!text.contains(".delete("), "{}", path.display());
+        if path.file_name().is_some_and(|name| name == "worklogs.rs") {
+            assert_eq!(text.matches(".post_json(").count(), 1);
+            assert!(text.contains("\"/rest/api/3/issue/{}/worklog?notifyUsers=false\""));
+        } else {
+            for forbidden in ["dyn WriteClient", "post_json", "UreqWriteClient"] {
+                assert!(!text.contains(forbidden), "{}", path.display());
+            }
         }
     }
 }

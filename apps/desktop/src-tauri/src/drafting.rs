@@ -1,5 +1,6 @@
 //! Claude Code and worklog drafts (ADR-0022): whether Claude Code can be used, and the Log
-//! to Jira dialog up to its review step. Nothing here writes to Jira.
+//! to Jira dialog up to its review step. Nothing here writes to Jira; `posting` does, with
+//! the rows that [`Drafting`] holds.
 //!
 //! A draft goes through [`Drafting`], which holds the one open draft **in memory only**:
 //!
@@ -16,12 +17,14 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::Instant;
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use tauri::State;
+use worklog_correlation::AllocationId;
 use worklog_drafting::{
     Claude, ClaudeError, ClaudeInput, ClaudeLogin, ClaudeModel, ClaudePath, ClaudeRuns, DayTotals,
     DevelopmentTitles, Draft, DraftRow, DraftSource, DraftWarning, MAX_COMMENT_CHARS, Plan, Ticket,
@@ -31,11 +34,14 @@ use worklog_exporter::{
     DateRange, EntryOffsets, ExportOptions, document_with_offsets_from_store, v1,
 };
 use worklog_jira::{JiraError, find_ticket, list_tickets};
-use worklog_storage::{ClaudeSettings, OpenMode, SqliteStore, StoreOptions};
+use worklog_storage::{
+    ClaudeSettings, JiraConnection, JiraConnectionId, JiraEntryMark, JiraWorklogEntry,
+    JiraWorklogState, OpenMode, SqliteStore, StoreOptions,
+};
 
 use crate::commands::{blocking, gap_threshold, open, parse_date};
 use crate::error::CommandError;
-use crate::jira::{Outside, with_connection, with_outside};
+use crate::jira::{Outside, jira_error, with_client, with_outside};
 use crate::state::AppState;
 
 /// The folder Claude Code runs in, beside the database. Always empty.
@@ -184,6 +190,10 @@ pub async fn set_claude_settings(
 pub struct Drafting {
     runs: ClaudeRuns,
     slot: Mutex<DraftSlot>,
+    /// Held while worklogs are posted or checked, one batch at a time.
+    posting: Mutex<()>,
+    /// Ends the batch before its next worklog.
+    stop: AtomicBool,
 }
 
 #[derive(Default)]
@@ -197,11 +207,53 @@ struct Prepared {
     /// Names exactly one text shown to you: the switch gives a new id.
     id: u64,
     source: Arc<DraftSource>,
+    origin: Origin,
     /// What was shown, or why it cannot be sent.
     input: Result<Arc<ClaudeInput>, String>,
     draft: Option<Draft>,
     /// Goes up with every new start, so the answer of an earlier one is dropped.
     attempt: u64,
+}
+
+/// Names one connection. Its row id alone does not: SQLite gives it again to the
+/// connection you add after removing one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DraftConnection {
+    id: JiraConnectionId,
+    site: String,
+    created_at: DateTime<Utc>,
+}
+
+impl From<&JiraConnection> for DraftConnection {
+    fn from(connection: &JiraConnection) -> Self {
+        Self {
+            id: connection.id,
+            site: connection.site.clone(),
+            created_at: connection.created_at,
+        }
+    }
+}
+
+/// What posting checks the draft against.
+#[derive(Default)]
+struct Origin {
+    /// Where the tickets came from; `None` when there was nothing to log.
+    connection: Option<DraftConnection>,
+    /// Each entry's approval, as it was read.
+    approved_at: HashMap<i64, DateTime<Utc>>,
+}
+
+/// Rows of the open draft, ready to post.
+pub(crate) struct ToPost {
+    pub(crate) connection: DraftConnection,
+    pub(crate) rows: Vec<RowToPost>,
+}
+
+/// A row with the comment you left it with. Its date, start and time are the draft's own.
+pub(crate) struct RowToPost {
+    pub(crate) row: DraftRow,
+    pub(crate) comment: String,
+    pub(crate) entries: Vec<JiraWorklogEntry>,
 }
 
 impl fmt::Debug for Drafting {
@@ -234,7 +286,7 @@ impl Drafting {
     }
 
     /// Keeps `source` as the open draft, in place of any earlier one and its Claude run.
-    fn open(&self, source: DraftSource, titles: DevelopmentTitles) -> InputView {
+    fn open(&self, source: DraftSource, origin: Origin, titles: DevelopmentTitles) -> InputView {
         let input = input(&source, titles);
         let mut slot = self.lock();
         let id = slot.next_id();
@@ -243,6 +295,7 @@ impl Drafting {
         slot.prepared = Some(Prepared {
             id,
             source: Arc::new(source),
+            origin,
             input,
             draft: None,
             attempt: 0,
@@ -295,7 +348,7 @@ impl Drafting {
     }
 
     /// The draft from known ticket keys. Ends a Claude run that is still going.
-    fn without_claude(&self, id: u64) -> Result<DraftView, CommandError> {
+    pub(crate) fn without_claude(&self, id: u64) -> Result<DraftView, CommandError> {
         let mut slot = self.lock();
         let prepared = slot.get(id)?;
         prepared.attempt += 1;
@@ -306,7 +359,7 @@ impl Drafting {
         Ok(view)
     }
 
-    fn assign(
+    pub(crate) fn assign(
         &self,
         id: u64,
         entry_ids: &[i64],
@@ -320,17 +373,8 @@ impl Drafting {
             .clone()
             .ok_or_else(|| CommandError::InvalidInput("There is no draft yet.".to_owned()))?;
         for edited in comments {
-            let comment = clean_comment(&edited.comment);
-            if comment.chars().count() > MAX_COMMENT_CHARS {
-                return Err(CommandError::InvalidInput(format!(
-                    "A comment holds at most {MAX_COMMENT_CHARS} characters."
-                )));
-            }
-            if let Some(row) = draft
-                .rows
-                .iter_mut()
-                .find(|row| row.date == edited.date && row.ticket_key == edited.ticket_key)
-            {
+            let comment = edited.checked()?;
+            if let Some(row) = draft.rows.iter_mut().find(|row| edited.names(row)) {
                 row.comment = comment;
             }
         }
@@ -342,12 +386,82 @@ impl Drafting {
         Ok(view)
     }
 
-    /// Forgets the draft and ends a Claude run for it. Another draft is left alone.
-    fn close(&self, id: u64) {
+    /// The chosen rows of the draft open under `id`. `chosen` names them and brings the
+    /// comments; everything else comes from the draft.
+    pub(crate) fn to_post(&self, id: u64, chosen: &[RowComment]) -> Result<ToPost, CommandError> {
+        let refuse = |message: &str| Err(CommandError::InvalidInput(message.to_owned()));
+        let mut slot = self.lock();
+        let prepared = slot.get(id)?;
+        let (Some(draft), Some(connection)) = (&prepared.draft, prepared.origin.connection.clone())
+        else {
+            return refuse("There is no draft yet.");
+        };
+        if chosen.is_empty() {
+            return refuse("Choose at least one worklog.");
+        }
+        let mut rows: Vec<RowToPost> = Vec::with_capacity(chosen.len());
+        for wanted in chosen {
+            let Some(row) = draft.rows.iter().find(|row| wanted.names(row)) else {
+                return refuse("This worklog is not part of the draft.");
+            };
+            if rows.iter().any(|earlier| wanted.names(&earlier.row)) {
+                return refuse("A worklog was chosen twice.");
+            }
+            if !row.can_post() {
+                return refuse("A worklog needs at least one minute.");
+            }
+            let entries = row
+                .entry_ids
+                .iter()
+                .map(|id| {
+                    Some(JiraWorklogEntry {
+                        id: AllocationId(*id),
+                        approved_at: *prepared.origin.approved_at.get(id)?,
+                    })
+                })
+                .collect::<Option<_>>()
+                .ok_or_else(|| CommandError::Internal("an entry of the draft is missing".into()))?;
+            rows.push(RowToPost {
+                row: row.clone(),
+                comment: wanted.checked()?,
+                entries,
+            });
+        }
+        Ok(ToPost { connection, rows })
+    }
+
+    /// Reserves posting until the guard is dropped, so a second click sends nothing.
+    pub(crate) fn start_posting(&self) -> Result<MutexGuard<'_, ()>, CommandError> {
+        let guard = match self.posting.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => {
+                return Err(CommandError::InvalidInput(
+                    "Worklogs are already being posted or checked.".to_owned(),
+                ));
+            }
+        };
+        self.stop.store(false, Ordering::SeqCst);
+        Ok(guard)
+    }
+
+    /// Ends a running batch after the worklog that is being sent.
+    pub(crate) fn stop_posting(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
+
+    /// Forgets the draft, and ends a Claude run and a batch of worklogs for it. Another
+    /// draft is left alone.
+    pub(crate) fn close(&self, id: u64) {
         let mut slot = self.lock();
         if slot.get(id).is_ok() {
             slot.prepared = None;
             self.runs.cancel();
+            self.stop_posting();
         }
     }
 }
@@ -428,13 +542,26 @@ pub struct DraftEntryView {
     note: Option<String>,
 }
 
+/// An approved entry that is logged already, or may be, and so is not part of the draft.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoggedEntryView {
+    #[serde(flatten)]
+    entry: DraftEntryView,
+    ticket_key: String,
+    /// `false` while its outcome is unknown: check it first.
+    confirmed: bool,
+}
+
 /// The entries and tickets of a draft.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreparedView {
     input: InputView,
     entries: Vec<DraftEntryView>,
-    /// Every day of the range, with nothing posted yet.
+    /// Approved entries left out because they are logged already.
+    logged: Vec<LoggedEntryView>,
+    /// Every day of the range, without the logged entries.
     days: Vec<DayTotals>,
     tickets: Vec<Ticket>,
     /// `false` when the saved query matches more tickets than are listed.
@@ -521,20 +648,37 @@ impl DraftOutcome {
     }
 }
 
-/// A comment you edited; `date` and `ticket_key` only say which row it belongs to.
+/// A row and its comment; `date` and `ticket_key` only say which row it is.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RowComment {
-    date: NaiveDate,
-    ticket_key: String,
-    comment: String,
+    pub(crate) date: NaiveDate,
+    pub(crate) ticket_key: String,
+    pub(crate) comment: String,
+}
+
+impl RowComment {
+    fn names(&self, row: &DraftRow) -> bool {
+        row.date == self.date && row.ticket_key == self.ticket_key
+    }
+
+    /// The comment as plain text of at most [`MAX_COMMENT_CHARS`] characters.
+    fn checked(&self) -> Result<String, CommandError> {
+        let comment = clean_comment(&self.comment);
+        if comment.chars().count() > MAX_COMMENT_CHARS {
+            return Err(CommandError::InvalidInput(format!(
+                "A comment holds at most {MAX_COMMENT_CHARS} characters."
+            )));
+        }
+        Ok(comment)
+    }
 }
 
 // ----- entries and tickets -------------------------------------------------------------------
 
 /// The approved entries of `range` with their activity, in one snapshot. The database is
 /// closed again on return.
-fn read_entries(
+pub(crate) fn read_entries(
     db: &Path,
     range: DateRange,
     options: &ExportOptions,
@@ -555,6 +699,7 @@ fn approved(document: &v1::ExportDocument) -> impl Iterator<Item = (NaiveDate, &
 
 #[derive(Default)]
 struct FetchedTickets {
+    connection: Option<DraftConnection>,
     tickets: Vec<Ticket>,
     complete: bool,
     not_found: Vec<String>,
@@ -581,9 +726,10 @@ fn fetch_tickets(
     outside: &Outside<'_>,
     document: &v1::ExportDocument,
 ) -> Result<FetchedTickets, CommandError> {
-    with_connection(db, outside, |api, query| {
-        let list = list_tickets(api, query)?;
+    with_client(db, outside, |api, connection| {
+        let list = list_tickets(api, &connection.jql).map_err(jira_error)?;
         let mut fetched = FetchedTickets {
+            connection: Some(connection.into()),
             tickets: list.tickets.into_iter().map(ticket).collect(),
             complete: list.complete,
             ..FetchedTickets::default()
@@ -608,7 +754,7 @@ fn fetch_tickets(
                 Err(JiraError::NotFound | JiraError::InvalidTicketKey | JiraError::Forbidden) => {
                     fetched.not_found.push(key.clone());
                 }
-                Err(err) => return Err(err),
+                Err(err) => return Err(jira_error(err)),
             }
         }
         Ok(fetched)
@@ -667,9 +813,47 @@ fn entry_views(document: &v1::ExportDocument, offsets: &EntryOffsets) -> Vec<Dra
         .collect()
 }
 
-/// Fetches the tickets for `document` and opens the draft. Jira is not asked when there is
-/// nothing to log.
-fn prepare(
+/// Takes the entries that are logged already out of `document`, with where they are logged.
+/// The database is closed again on return.
+fn take_logged(
+    db: &Path,
+    document: &mut v1::ExportDocument,
+    offsets: &EntryOffsets,
+) -> Result<Vec<LoggedEntryView>, CommandError> {
+    let ids: Vec<AllocationId> = approved(document)
+        .map(|(_, entry)| AllocationId(entry.id))
+        .collect();
+    let marks: HashMap<i64, JiraEntryMark> = open(db)?
+        .jira_entry_marks(&ids)?
+        .into_iter()
+        .map(|mark| (mark.entry.0, mark))
+        .collect();
+    let logged = entry_views(document, offsets)
+        .into_iter()
+        .filter_map(|entry| {
+            let mark = marks.get(&entry.id)?;
+            Some(LoggedEntryView {
+                entry,
+                ticket_key: mark.issue_key.clone(),
+                confirmed: mark.state == JiraWorklogState::Posted,
+            })
+        })
+        .collect();
+    for entries in document
+        .days
+        .iter_mut()
+        .filter_map(|day| day.entries.as_mut())
+    {
+        entries
+            .approved
+            .retain(|entry| !marks.contains_key(&entry.id));
+    }
+    Ok(logged)
+}
+
+/// Fetches the tickets for `document` and opens the draft. Entries that are logged already
+/// are left out, and Jira is not asked when there is nothing to log.
+pub(crate) fn prepare(
     db: &Path,
     outside: &Outside<'_>,
     drafting: &Drafting,
@@ -677,6 +861,7 @@ fn prepare(
     titles: DevelopmentTitles,
 ) -> Result<PreparedView, CommandError> {
     let started = Instant::now();
+    let logged = take_logged(db, &mut document, &offsets)?;
     let fetched = if approved(&document).next().is_some() {
         fetch_tickets(db, outside, &document)?
     } else {
@@ -689,21 +874,29 @@ fn prepare(
     let entries = entry_views(&document, &offsets);
     let source = DraftSource::new(&document, &offsets, fetched.tickets)
         .map_err(|err| CommandError::InvalidInput(err.to_string()))?;
+    let origin = Origin {
+        connection: fetched.connection,
+        approved_at: approved(&document)
+            .map(|(_, entry)| (entry.id, entry.approved_at))
+            .collect(),
+    };
     tracing::info!(
         duration_ms = started.elapsed().as_millis(),
         days = document.days.len(),
         entries = entries.len(),
+        logged = logged.len(),
         tickets = source.tickets().len(),
         tickets_not_found = fetched.not_found.len(),
         "prepared a worklog draft"
     );
     Ok(PreparedView {
         entries,
+        logged,
         days: source.day_totals([]),
         tickets: source.tickets().to_vec(),
         tickets_complete: fetched.complete,
         tickets_not_found: fetched.not_found,
-        input: drafting.open(source, titles),
+        input: drafting.open(source, origin, titles),
     })
 }
 
@@ -1070,6 +1263,7 @@ mod tests {
             prepare(
                 &self.fixture.db(),
                 &Outside {
+                    writer: &crate::jira::NoWrites,
                     http: &self.jira,
                     waiter: &NoWait,
                     credentials: &mut self.credentials,

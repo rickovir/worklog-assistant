@@ -5,7 +5,9 @@ use serde::{Serialize, Serializer};
 use thiserror::Error;
 use worklog_core::{RuleError, StoreError};
 use worklog_exporter::ExportError;
-use worklog_storage::{AllocationError, CategoryRuleStoreError, JiraConnectionError};
+use worklog_storage::{
+    AllocationError, CategoryRuleStoreError, JiraConnectionError, JiraWorklogError,
+};
 use worklog_tracker::{EngineError, TrackerError};
 
 /// Error returned by every Tauri command.
@@ -91,6 +93,15 @@ impl From<TrackerError> for CommandError {
 impl From<RuleError> for CommandError {
     fn from(err: RuleError) -> Self {
         Self::InvalidInput(err.to_string())
+    }
+}
+
+impl From<JiraWorklogError> for CommandError {
+    fn from(err: JiraWorklogError) -> Self {
+        match err {
+            JiraWorklogError::Store(store) => store.into(),
+            other => Self::InvalidInput(other.to_string()),
+        }
     }
 }
 

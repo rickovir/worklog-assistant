@@ -6,7 +6,7 @@
 // Time that was not observed is always listed and totalled apart from observed time.
 // Approving an entry that changed since you decided asks first (ADR-0019, Stage 10.5),
 // because approved entries are what the JSON export carries.
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Check,
   CircleSlash,
@@ -17,6 +17,8 @@ import {
   Plus,
   RotateCcw,
   Scissors,
+  Search,
+  Ticket,
   Trash2,
   Undo2,
   X,
@@ -31,6 +33,7 @@ import {
   type DayReview,
   type Project,
   type Slice,
+  type WorklogMark,
 } from "../api";
 import { CATEGORY_LABEL } from "../lib/categories";
 import { formatDuration, formatTime } from "../lib/format";
@@ -50,8 +53,10 @@ import {
   Spinner,
   Textarea,
   cx,
+  useToast,
   type MenuItem,
 } from "../ui";
+import { sentence } from "./LogToJiraPosting";
 import { ReviewSection } from "./ReviewSection";
 
 const MAX_NOTE = 2000;
@@ -570,6 +575,50 @@ function ApproveWarning({
 
 // ----- one entry ----------------------------------------------------------------------
 
+/** Where an entry is logged in Jira, with the check for one that was not confirmed. */
+function LoggedMark({ mark, onChecked }: { mark: WorklogMark; onChecked: () => Promise<void> }) {
+  const toast = useToast();
+  const [checking, setChecking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function check() {
+    setChecking(true);
+    setProblem(null);
+    try {
+      const { state, message } = await api.checkWorklog(mark.worklogId);
+      if (state === "unknown") setProblem(message);
+      else toast.success(state === "posted" ? `The worklog is on ${mark.ticketKey}` : "The worklog is not in Jira; you can log it again");
+      await onChecked();
+    } catch (e) {
+      setProblem(errorMessage(e));
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted" data-logged-to={mark.ticketKey}>
+      <Badge tone={mark.confirmed ? "info" : "warn"} icon={<Ticket size={11} />}>
+        {mark.confirmed ? `Logged to ${mark.ticketKey}` : `Perhaps logged to ${mark.ticketKey}`}
+      </Badge>
+      {mark.changed && <span className="text-warn">Changed since it was logged to Jira</span>}
+      {!mark.confirmed && (
+        <>
+          <span>Jira did not confirm it.</span>
+          <Button size="sm" variant="ghost" icon={<Search size={14} />} loading={checking} disabled={checking} onClick={() => void check()}>
+            Check in Jira
+          </Button>
+        </>
+      )}
+      {problem && (
+        <span role="status" className="basis-full">
+          {sentence(problem)}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function EntryRow({
   view,
   date,
@@ -580,6 +629,8 @@ function EntryRow({
   selected,
   onSelect,
   onHistory,
+  mark,
+  onChecked,
 }: {
   view: AllocationView;
   date: string;
@@ -590,6 +641,8 @@ function EntryRow({
   selected: boolean;
   onSelect: (on: boolean) => void;
   onHistory: () => void;
+  mark: WorklogMark | undefined;
+  onChecked: () => Promise<void>;
 }) {
   const a = view.allocation;
   const [editor, setEditor] = useState<"edit" | "split" | null>(null);
@@ -683,6 +736,7 @@ function EntryRow({
             {a.origin === "manual" && <span className="text-xs text-muted">chosen by you</span>}
           </div>
           {a.note && <p className="mt-1.5 text-sm whitespace-pre-wrap text-muted">{a.note}</p>}
+          {mark && <LoggedMark mark={mark} onChecked={onChecked} />}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {draft && (
@@ -965,6 +1019,7 @@ export function DayReviewEntries({
   busy,
   act,
   showRejected,
+  onError,
 }: {
   review: DayReview;
   date: string;
@@ -973,6 +1028,7 @@ export function DayReviewEntries({
   busy: boolean;
   act: Act;
   showRejected: boolean;
+  onError: (message: string) => void;
 }) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [adding, setAdding] = useState<"time" | "unobserved" | null>(null);
@@ -983,6 +1039,20 @@ export function DayReviewEntries({
     () => [...review.allocations].sort((p, q) => startOf(p.allocation) - startOf(q.allocation)),
     [review],
   );
+
+  const [marks, setMarks] = useState<WorklogMark[]>([]);
+  const asked = useRef(0);
+  const loadMarks = useCallback(async () => {
+    const mine = ++asked.current;
+    try {
+      const found = await api.getWorklogMarks(review.allocations.map((v) => v.allocation.id));
+      if (asked.current === mine) setMarks(found);
+    } catch (e) {
+      onError(errorMessage(e));
+    }
+  }, [review, onError]);
+  useEffect(() => void loadMarks(), [loadMarks]);
+
   const visible = all.filter((v) => showRejected || v.allocation.status !== "rejected");
   const observed = visible.filter((v) => v.allocation.origin !== "unobserved_manual");
   const unobserved = visible.filter((v) => v.allocation.origin === "unobserved_manual");
@@ -1038,6 +1108,8 @@ export function DayReviewEntries({
       selected={selected.has(v.allocation.id)}
       onSelect={(on) => select(v.allocation.id, on)}
       onHistory={() => setHistory(v.allocation.id)}
+      mark={marks.find((m) => m.entryId === v.allocation.id)}
+      onChecked={loadMarks}
     />
   );
 

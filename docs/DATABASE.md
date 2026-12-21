@@ -320,9 +320,20 @@ and evidence rows are only read.
 
 The connection's row and its token change together in one write transaction
 (`jira.rs`): a failure while adding deletes the new token, a failure while replacing puts
-the earlier one back, and removing deletes the token first. Nothing writes
-`jira_worklogs` yet; that and its state rules come with posting (Stage 13.6). Tickets are
-never stored, and neither the JSON export nor `worklog-mcp` reads these tables.
+the earlier one back, and removing deletes the token first. Tickets are never stored, and
+neither the JSON export nor `worklog-mcp` reads these tables.
+
+A worklog is saved as `pending` before it is sent (`jira_worklogs.rs`). `pending`, `posted`
+and `unknown` worklogs are live, and the transaction that saves one refuses it when:
+
+- an entry is in a live worklog already;
+- an entry is not approved any more, or was approved again after it was read
+  (`approved_at` differs);
+- the connection is gone or belongs to another site. Its row id alone is not enough, since
+  SQLite gives it again to the next connection.
+
+Only a `pending` or `unknown` worklog changes state, to `posted`, `failed` or `unknown`.
+What is still `pending` when the app starts becomes `unknown`.
 
 ## Invariants
 

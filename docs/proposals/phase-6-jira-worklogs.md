@@ -7,8 +7,9 @@
   input, plan checks, times). Stage 13.4 implemented (the `claude.exe` runner, its status
   and settings), tested with a fake program only. Stage 13.5 implemented (the Log to Jira
   dialog up to *Review*, without posting), tested with a fake Jira and made-up Claude
-  answers only. **Checkpoint:** you draft a few real days and judge the matching before
-  13.6 starts.
+  answers only. Stage 13.6 implemented (posting, states, *Check in Jira*, the result step,
+  marks in Review), tested with a fake Jira only: **post one worklog to a test ticket by
+  hand before any batch.**
 - Date: 2026-12-18
 - Scope: from your **approved entries** to **Jira worklogs** without leaving the app. The
   app fetches your Jira tickets, Claude matches entries to tickets and writes the
@@ -248,11 +249,14 @@ to a second post. Each worklog is written to the database **before** it is sent:
   post id: found means `posted`. Not found lets you choose to send again.
 - A `pending` row found when the app starts becomes `unknown`.
 - A 429 is retried after `Retry-After`; nothing else is. The first 401 or 403 stops the
-  rest of the batch.
+  rest of the batch. So do, since 13.6, a rate limit that lasts too long, a failed
+  connection and the first `unknown`: the worklogs after it would probably end the same way.
+- Not found counts only one minute after the worklog was sent, as Jira may still be working
+  on it (13.6).
 - Before posting, the app re-reads the entries. If one was reopened or edited since the
   draft, that row is refused and you draft again.
-- If you already logged time by hand on the same ticket and date, the row shows it as a
-  warning. The app cannot tell whether it is the same work.
+- If you already logged time by hand on the same ticket and date, the confirm step shows it
+  as a warning. The app cannot tell whether it is the same work.
 
 ## 7. Storage
 
@@ -391,7 +395,8 @@ v3 [OpenAPI description](https://dac-static.atlassian.com/cloud/jira/platform/sw
 Found on the way, for 13.6 and 13.7:
 
 - **Watchers get an email** for each worklog added or removed, unless the request says
-  `notifyUsers=false`. The default is `true`. To be decided in 13.6.
+  `notifyUsers=false`. The default is `true`. Decided in 13.6: **no emails**, so the app
+  always sends `notifyUsers=false`.
 - Adding answers **400** when you lack *Work on issues* in the project, not 403, and 413
   when the ticket has reached its worklog limit. Listing and removing answer 404 when time
   tracking is off.

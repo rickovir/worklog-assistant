@@ -1,8 +1,8 @@
 # ADR-0022: Jira worklogs from approved entries, drafted by Claude
 
-- Status: Accepted (Stages 13.1 to 13.5 implemented: reading Jira, the connection in
-  Sources, the drafting rules, the Claude runner with its settings and the Log to Jira
-  dialog up to the review; the app cannot write to Jira yet)
+- Status: Accepted (Stages 13.1 to 13.6 implemented: reading Jira, the connection in
+  Sources, the drafting rules, the Claude runner with its settings, the Log to Jira dialog
+  and posting; removing a posted worklog comes with 13.7)
 - Date: 2026-12-19
 - Builds on: ADR-0012 (credentials), ADR-0015 (connector structure), ADR-0018 (entries)
 - Amends: ADR-0009 ("all connectors are read-only", "`git.exe` is the only external
@@ -88,8 +88,9 @@ another system. Both are allowed here only within the limits below.
 - Tokens **with scopes** use `https://api.atlassian.com/ex/jira/{cloudId}`, tokens
   without use the site. The app cannot tell them apart, so you say which it is. A token
   without scopes gets a warning: it can do everything you can.
-- The scopes needed are `read:jira-user` and `read:jira-work`, and `write:jira-work` once
-  the app posts.
+- The scopes needed are `read:jira-user` and `read:jira-work`, and `write:jira-work` to
+  post. The access check only reads, so a missing `write:jira-work` shows with the first
+  worklog, which is then not logged.
 - The cloud ID comes from `https://<site>/_edge/tenant_info`, asked **without** the token.
   Atlassian documents it in a support article only, so the ID is kept once found and can
   be entered by hand.
@@ -112,7 +113,8 @@ another system. Both are allowed here only within the limits below.
 - Ticket lists hold at most 200 tickets and say when there are more. Only summary, type,
   status and parent are requested; descriptions, comments and people are not.
 - Errors are written by the app and never quote Jira's response.
-- Rate limits and retries follow the GitHub connector, for `GET` only.
+- Rate limits and retries follow the GitHub connector, for `GET` only. Of a `POST` only a
+  429 is waited out and sent again: with it Jira says that it did nothing.
 
 ### Drafting rules (`worklog-drafting`)
 
@@ -169,16 +171,37 @@ A worklog is saved before it is sent. After a timeout, a lost connection or a 5x
 is `unknown`, and it is never resent automatically; a random post id stored with the
 worklog in Jira lets you check (§6 of the proposal).
 
+- **The dialog names rows; the app knows them.** A post brings the draft's id, and for each
+  row its date, ticket and comment. Start, time and entries come from the open draft. Every
+  row is checked before the first is sent.
+- **An entry is in at most one live worklog** (`pending`, `posted` or `unknown`), checked in
+  the transaction that saves the worklog, together with its approval: an entry that was
+  reopened, or approved again, since the draft is refused. Logged entries are left out of
+  later drafts.
+- An entry that was logged, reopened and then split becomes new entries, which are not
+  marked as logged. The warning below still shows the time.
+- One batch or check runs at a time, so a second click sends nothing. A batch ends early
+  after an answer that the rest would share (401, 403, a missing scope, a rate limit, no
+  connection), after the first `unknown`, and when you stop it.
+- "Not there" needs the complete list of the ticket's worklogs, and at least one minute
+  since the worklog was sent. Any error of the check leaves the state as it was.
+- The check works only while the site the worklog went to is connected.
+- A worklog whose answer could not be saved stays `pending`, which locks it like `unknown`.
+- **Before you confirm**, the app looks for time you already have on the same tickets and
+  days, logged by hand or by the app, and shows it. When that fails it says so and you can
+  still post.
+- **Nobody gets an email**: worklogs are sent with `notifyUsers=false` (decided in 13.6).
+  Jira adjusts the remaining estimate itself (decision H).
+
 ### The MCP server is paused (decision J)
 
 Stage 11 stops after 11.2. `worklog-mcp` stays as it is, as a library without a program.
 
 ## Consequences
 
-- Work data leaves the machine in two new ways, to Anthropic and (from Stage 13.6) to
-  Jira, each time because you asked for it.
-- `worklog-jira` reads only until Stage 13.6; a test in the crate enforces this and must be
-  changed deliberately then.
+- Work data leaves the machine in two new ways, to Anthropic and to Jira, each time because you asked for it.
+- `worklog-jira` adds worklogs and changes nothing else; a test in the crate enforces this
+  and must be changed deliberately for 13.7.
 - A site reached only through its own domain or on Atlassian's government cloud cannot be
   connected.
 - Jira credentials are not evidence sources, so `orphaned_credentials` skips them; the Jira

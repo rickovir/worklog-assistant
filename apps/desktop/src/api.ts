@@ -1,5 +1,5 @@
 // Typed bindings for the Rust commands and events. All IPC goes through this module.
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type SessionStatus = "active" | "stopped" | "interrupted";
@@ -763,9 +763,17 @@ export interface DraftInput {
   developmentCount: number;
 }
 
+/** An approved entry that is logged already, or may be, and so is not in the draft. */
+export interface LoggedEntry extends DraftEntry {
+  ticketKey: string;
+  /** `false` while its outcome is unknown. */
+  confirmed: boolean;
+}
+
 export interface PreparedDraft {
   input: DraftInput;
   entries: DraftEntry[];
+  logged: LoggedEntry[];
   /** Every day of the range. */
   days: DayTotals[];
   tickets: DraftTicket[];
@@ -830,11 +838,48 @@ export interface DraftFailure {
 
 export type DraftOutcome = { status: "ready"; draft: WorklogDraft } | DraftFailure;
 
-/** A comment you edited, with the row it belongs to. */
+/** A comment, with the row it belongs to. */
 export interface RowComment {
   date: string;
   ticketKey: string;
   comment: string;
+}
+
+/** `failed` is not in Jira, `unknown` perhaps, `notSent` was never sent. */
+export type WorklogState = "posted" | "failed" | "unknown" | "notSent";
+
+/** The result of one row. */
+export interface PostedRow {
+  date: string;
+  ticketKey: string;
+  state: WorklogState;
+  /** Why, unless it was posted. */
+  message: string | null;
+  /** For `checkWorklog`; null when it was not saved. */
+  worklogId: number | null;
+}
+
+export interface CheckedWorklog {
+  state: WorklogState;
+  message: string | null;
+}
+
+/** Time you already have on a ticket on a day. */
+export interface LoggedTime {
+  date: string;
+  ticketKey: string;
+  seconds: number;
+}
+
+/** Where an entry is logged. */
+export interface WorklogMark {
+  entryId: number;
+  worklogId: number;
+  ticketKey: string;
+  /** `false` while its outcome is unknown. */
+  confirmed: boolean;
+  /** The entry was reopened or changed since. */
+  changed: boolean;
 }
 
 export const api = {
@@ -877,6 +922,20 @@ export const api = {
   assignDraftEntries: (id: number, entryIds: number[], ticketKey: string, comments: RowComment[]) =>
     invoke<WorklogDraft>("assign_draft_entries", { id, entryIds, ticketKey, comments }),
   closeWorklogDraft: (id: number) => invoke<void>("close_worklog_draft", { id }),
+  /** Time you already have in Jira on the tickets and days of these rows. Only reads. */
+  findLoggedTime: (id: number, rows: RowComment[]) => invoke<LoggedTime[]>("find_logged_time", { id, rows }),
+  /** Posts rows of the draft to Jira, one at a time; `onResult` gets each result as it comes. */
+  postWorklogs: (id: number, rows: RowComment[], report: (row: PostedRow) => void) => {
+    const onResult = new Channel<PostedRow>();
+    onResult.onmessage = report;
+    return invoke<PostedRow[]>("post_worklogs", { id, rows, onResult });
+  },
+  /** Ends posting after the worklog that is being sent. */
+  stopPosting: () => invoke<void>("stop_posting"),
+  /** Looks in Jira for a worklog that was not confirmed. */
+  checkWorklog: (worklogId: number) => invoke<CheckedWorklog>("check_worklog", { worklogId }),
+  /** Where these entries are logged; does not ask Jira. */
+  getWorklogMarks: (entryIds: number[]) => invoke<WorklogMark[]>("get_worklog_marks", { entryIds }),
   getPrivacySettings: () => invoke<PrivacyPolicy>("get_privacy_settings"),
   setTitleMode: (mode: TitleCaptureMode) => invoke<PrivacyPolicy>("set_title_mode", { mode }),
   addPrivacyRule: (matchKind: MatchKind, pattern: string, action: PrivacyAction) =>

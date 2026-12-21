@@ -4,6 +4,12 @@
 //   limit, nodraft, signedout  how a Claude run fails;  slow  it takes 20 s, to cancel it
 //   empty  no approved entries;  big  too much for Claude;  jira  Jira refuses
 //   many   200 tickets and more
+// and ?post= what Jira does with worklogs, from DEMO-19 (the second) on:
+//   failed   one ticket refuses it;  unknown  one is not confirmed, and the check finds it
+//   missing  the same, and the check does not find it;  scope  the token may not add worklogs
+//   logged   you logged time by hand;  slow  5 s each, to stop it
+// On the Review page entry 7 is always logged, and 8 perhaps. What is posted is kept until
+// the page is loaded again.
 // Claude's answer is wrong on purpose in some places, as the app's checks correct it.
 import type {
   DraftEntry,
@@ -13,13 +19,17 @@ import type {
   DraftRow,
   DraftTicket,
   JiraTickets,
+  PostedRow,
   PreparedDraft,
   RowComment,
   WorklogDraft,
+  WorklogMark,
 } from "../api";
 
 const MIN = 60_000;
 export const draftCase = new URLSearchParams(location.search).get("draft");
+
+const postCase = new URLSearchParams(location.search).get("post");
 
 interface MockEntry extends DraftEntry {
   keys: string[];
@@ -103,7 +113,8 @@ function prepare(start: string, end: string, titles: boolean, list: JiraTickets)
     refuse("Jira rejected the sign-in (401). The token may have expired (tokens last at most 365 days); replace it.");
   }
   const dates = datesBetween(start, end);
-  const entries = entriesOf(dates);
+  const all = entriesOf(dates);
+  const entries = all.filter((e) => !markOf(e));
   const tickets = (entries.length > 0 ? list.tickets : []).map(({ parentKey, parentSummary, ...t }) => ({
     ...t,
     parent: parentKey ? { key: parentKey, summary: parentSummary ?? "" } : null,
@@ -116,6 +127,10 @@ function prepare(start: string, end: string, titles: boolean, list: JiraTickets)
     tickets,
     ticketsComplete: list.complete,
     entries: entries.map(({ keys: _keys, titles: _titles, ...e }) => e),
+    logged: all.flatMap(({ keys: _keys, titles: _titles, ...e }) => {
+      const mark = markOf(e);
+      return mark ? [{ ...e, ticketKey: mark.ticketKey, confirmed: mark.confirmed }] : [];
+    }),
     ticketsNotFound: entries.length > 0 ? ["DEMO-404"] : [],
   };
 }
@@ -142,12 +157,15 @@ function makeDraft(claude: boolean): WorklogDraft {
   const listed = (key: string) => tickets.some((t) => t.key === key);
   const draft: WorklogDraft = { rows: [], unmatched: [], warnings: [], days: daysOf(dates, entries) };
   for (const date of dates) {
-    const [call, docs, cart, meeting, tests, certificate, guide] = entries.filter((e) => e.date === date);
+    const ofDay = entries.filter((e) => e.date === date);
+    const [call, docs, cart, meeting, tests, certificate, guide] = [1, 2, 3, 4, 5, 6, 7].map((i) => ofDay.find((e) => e.id % 10 === i));
     for (const e of [docs, certificate]) {
+      if (!e) continue;
       if (listed(e.keys[0])) draft.rows.push(rowOf([e], e.keys[0]));
       else draft.unmatched.push({ entryId: e.id, reason: { code: "knownKeyNotListed", ticketKey: e.keys[0] } });
     }
-    if (claude && listed("DEMO-12")) {
+    // After posting, the rest has no ticket.
+    if (claude && listed("DEMO-12") && cart && tests && guide && call && meeting && docs) {
       draft.rows.push(
         rowOf([cart, tests], "DEMO-12", {
           comment: "Fixed the rounding of the cart total and added tests.", confidence: "high",
@@ -164,7 +182,7 @@ function makeDraft(claude: boolean): WorklogDraft {
       draft.warnings.push({ code: "knownKeyWins", entryId: docs.id, ticketKey: "DEMO-19", suggested: "DEMO-23" });
     } else {
       for (const e of [call, cart, meeting, tests, guide]) {
-        draft.unmatched.push({ entryId: e.id, reason: { code: "noKnownKey" } });
+        if (e) draft.unmatched.push({ entryId: e.id, reason: { code: "noKnownKey" } });
       }
     }
   }
@@ -232,6 +250,93 @@ function claudeRun(id: unknown): DraftOutcome | Promise<DraftOutcome> {
   });
 }
 
+// ----- posting ------------------------------------------------------------------------
+
+/** Worklogs by id; `date` names the day of the draft's entries, as their ids repeat. */
+const worklogs = new Map<number, { date: string | null; entryIds: number[]; ticketKey: string; confirmed: boolean; sentAt: number }>([
+  [1, { date: null, entryIds: [7], ticketKey: "DEMO-19", confirmed: true, sentAt: 0 }],
+  [2, { date: null, entryIds: [8], ticketKey: "OPS-7", confirmed: false, sentAt: 0 }],
+]);
+let stopped = false;
+let postRunning = false;
+
+function markOf(entry: { id: number; date: string }) {
+  return [...worklogs.values()].find((w) => w.date === entry.date && w.entryIds.includes(entry.id));
+}
+
+async function post(id: unknown, wanted: RowComment[], report: (row: PostedRow) => void): Promise<PostedRow[]> {
+  const { draft } = current(id);
+  if (postRunning) refuse("Worklogs are already being posted or checked.");
+  postRunning = true;
+  stopped = false;
+  let ended = false;
+  const results: PostedRow[] = [];
+  for (const [i, want] of wanted.entries()) {
+    const { date, ticketKey } = want;
+    const row = draft!.rows.find((r) => r.date === date && r.ticketKey === ticketKey)!;
+    const stoppedBefore = stopped;
+    const outcome = (): Omit<PostedRow, "date" | "ticketKey"> => {
+      if (ended) return { state: "notSent", message: "Not sent, because an earlier worklog did not get through.", worklogId: null };
+      if (stoppedBefore) return { state: "notSent", message: "Not sent: you stopped before it.", worklogId: null };
+      const worklogId = worklogs.size + 1;
+      const save = (confirmed: boolean) =>
+        worklogs.set(worklogId, { date, entryIds: row.entryIds, ticketKey, confirmed, sentAt: Date.now() });
+      if (postCase === "scope") {
+        ended = true;
+        return {
+          state: "failed", worklogId,
+          message: "the token is missing the scope write:jira-work. Create a token that has it and replace this one.",
+        };
+      }
+      const odd = i === Math.min(1, wanted.length - 1) && !wasOdd;
+      if (odd && postCase === "failed") {
+        wasOdd = true;
+        return { state: "failed", worklogId, message: "Jira did not accept the worklog (400). Time tracking may be off, or the ticket does not allow it." };
+      }
+      if (odd && (postCase === "unknown" || postCase === "missing")) {
+        wasOdd = ended = true;
+        save(false);
+        return {
+          state: "unknown", worklogId,
+          message: "Jira did not confirm this worklog, so it may or may not be there. Use Check in Jira before logging this time again.",
+        };
+      }
+      save(true);
+      console.info("[mockTauri] worklog", { ...want, started: row.started, seconds: row.seconds });
+      return { state: "posted", message: null, worklogId };
+    };
+    if (!ended && !stopped) await new Promise((r) => window.setTimeout(r, postCase === "slow" ? 5_000 : 700));
+    const result = { date, ticketKey, ...outcome() };
+    results.push(result);
+    report(result);
+  }
+  postRunning = false;
+  return results;
+}
+let wasOdd = false;
+
+async function check(id: number) {
+  await new Promise((r) => window.setTimeout(r, 700));
+  const worklog = worklogs.get(id)!;
+  if (postCase !== "missing") {
+    worklog.confirmed = true;
+    return { state: "posted", message: null };
+  }
+  if (Date.now() - worklog.sentAt < 10_000) {
+    return { state: "unknown", message: "It is not in Jira yet, but Jira may still be working on it. Check again in a minute." };
+  }
+  worklog.entryIds = [];
+  return { state: "failed", message: "It is not in Jira. You can log this time again." };
+}
+
+function marks(entryIds: number[]): WorklogMark[] {
+  return [...worklogs].flatMap(([worklogId, w]) =>
+    w.entryIds
+      .filter((id) => w.date === null && entryIds.includes(id))
+      .map((entryId) => ({ entryId, worklogId, ticketKey: w.ticketKey, confirmed: w.confirmed, changed: false })),
+  );
+}
+
 /** The answer to a Log to Jira command; `tickets` lists those of the mock's Jira. */
 export function handleDrafting(cmd: string, args: Record<string, unknown>, tickets: () => JiraTickets): unknown {
   switch (cmd) {
@@ -262,6 +367,20 @@ export function handleDrafting(cmd: string, args: Record<string, unknown>, ticke
       draft.draft = assign(args.entryIds as number[], String(args.ticketKey), args.comments as RowComment[]);
       return draft.draft;
     }
+    case "find_logged_time": {
+      const rows = args.rows as RowComment[];
+      const found = postCase === "logged" ? [{ date: rows[0].date, ticketKey: rows[0].ticketKey, seconds: 2700 }] : [];
+      return new Promise((r) => window.setTimeout(() => r(found), 600));
+    }
+    case "post_worklogs":
+      return post(args.id, args.rows as RowComment[], (args.onResult as { onmessage: (row: PostedRow) => void }).onmessage);
+    case "stop_posting":
+      stopped = true;
+      return null;
+    case "check_worklog":
+      return check(Number(args.worklogId));
+    case "get_worklog_marks":
+      return marks(args.entryIds as number[]);
     case "close_worklog_draft":
       if (open?.id === args.id) {
         open = null;

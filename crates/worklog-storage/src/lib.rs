@@ -21,6 +21,7 @@ mod export_activity;
 mod export_entries;
 mod git_collector;
 mod jira;
+mod jira_worklogs;
 mod migrations;
 mod projects;
 mod reporting;
@@ -46,6 +47,8 @@ mod export_entries_tests;
 mod git_collector_tests;
 #[cfg(test)]
 mod jira_tests;
+#[cfg(test)]
+mod jira_worklog_tests;
 #[cfg(test)]
 mod migration_tests;
 #[cfg(test)]
@@ -77,6 +80,10 @@ pub use git_collector::{
 pub use jira::{
     JiraAuthKind, JiraConnection, JiraConnectionError, JiraConnectionId, JiraToken,
     NewJiraConnection,
+};
+pub use jira_worklogs::{
+    JiraEntryMark, JiraWorklog, JiraWorklogEntry, JiraWorklogError, JiraWorklogId,
+    JiraWorklogOutcome, JiraWorklogState, NewJiraWorklog, SavedJiraWorklog,
 };
 pub use migrations::{SCHEMA_VERSION, V1_TABLES};
 pub use projects::{

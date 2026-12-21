@@ -1,21 +1,24 @@
-// Log to Jira (ADR-0022, Stage 13.5): from approved entries to a draft of Jira worklogs, in
-// the steps Entries and tickets, Draft and Review. Nothing here writes to Jira; posting
-// comes with Stage 13.6.
+// Log to Jira (ADR-0022): from approved entries to Jira worklogs, in the steps Entries and
+// tickets, Draft, Review and Result. Nothing is posted before you confirm the question
+// after Review.
 //
 // The app holds the entries, the tickets and the draft; this dialog refers to them by the
 // id of the text that was shown. Every date, start and duration shown here comes from the
-// app. Closing the dialog forgets the draft.
+// app, also when posting. Closing the dialog forgets the draft, not what was posted.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CalendarRange, FileJson, ListChecks, Sparkles, Ticket } from "lucide-react";
+import { CalendarRange, FileJson, ListChecks, Send, Sparkles, Ticket } from "lucide-react";
 import {
   api,
   errorMessage,
   type ClaudeOverview,
   type DraftEntry,
   type DraftFailure,
+  type DraftRow,
   type JiraOverview,
+  type LoggedEntry,
   type PreparedDraft,
   type WorklogDraft,
+  type WorklogState,
 } from "../api";
 import { formatBytes, formatDuration, formatLongDate, inclusiveDays } from "../lib/format";
 import {
@@ -35,7 +38,8 @@ import {
   Switch,
   cx,
 } from "../ui";
-import { DraftReview, rowKey, totals, type Edits } from "./LogToJiraReview";
+import { ConfirmPost, PostResults, canSendAgain, rowComment, type RowResult, type Results } from "./LogToJiraPosting";
+import { DraftReview, isTicked, rowKey, totals, type Edits } from "./LogToJiraReview";
 import { plural } from "./sources/SourceParts";
 
 const MAX_DAYS = 31;
@@ -61,12 +65,13 @@ function remember(key: string, value: boolean) {
   }
 }
 
-type Step = "entries" | "draft" | "review";
+type Step = "entries" | "draft" | "review" | "result";
 
 const STEPS: { step: Step; label: string }[] = [
   { step: "entries", label: "Entries and tickets" },
   { step: "draft", label: "Draft" },
   { step: "review", label: "Review" },
+  { step: "result", label: "Result" },
 ];
 
 function Steps({ current }: { current: Step }) {
@@ -166,6 +171,13 @@ export function LogToJiraDialog({
   const [edits, setEdits] = useState<Edits>({ comments: {}, ticked: {} });
   const [moved, setMoved] = useState<{ key: string; message: string } | null>(null);
   const [leaving, setLeaving] = useState<"close" | "back" | null>(null);
+  /** The rows of the open question. */
+  const [toConfirm, setToConfirm] = useState<DraftRow[] | null>(null);
+  /** The rows you confirmed, with the comments they were posted with. */
+  const [chosen, setChosen] = useState<DraftRow[]>([]);
+  const [results, setResults] = useState<Results>({});
+  const [posting, setPosting] = useState(false);
+  const [stopping, setStopping] = useState(false);
 
   // The draft the app holds for this dialog, so it can be forgotten whatever happens.
   const openId = useRef<number | null>(null);
@@ -344,6 +356,42 @@ export function LogToJiraDialog({
     }
   }
 
+  async function post(rows: DraftRow[]) {
+    if (!prepared) return;
+    const set = (row: Pick<DraftRow, "date" | "ticketKey">, result: RowResult) =>
+      mounted.current && setResults((now) => ({ ...now, [rowKey(row)]: result }));
+    setStep("result");
+    setError(null);
+    setPosting(true);
+    setStopping(false);
+    const reported = new Set<string>();
+    for (const row of rows) set(row, { state: "waiting" });
+    try {
+      const all = await api.postWorklogs(prepared.input.id, rows.map(rowComment), (result) => {
+        reported.add(rowKey(result));
+        set(result, result);
+      });
+      for (const result of all) set(result, result);
+    } catch (e) {
+      const missing = rows.filter((row) => !reported.has(rowKey(row)));
+      // Refused before anything was sent, as a rule. The app knows what it saved.
+      const marks = await api.getWorklogMarks(missing.flatMap((row) => row.entryIds)).catch(() => null);
+      for (const row of missing) {
+        const mark = marks?.find((m) => row.entryIds.includes(m.entryId));
+        const state: WorklogState = mark?.confirmed ? "posted" : mark || !marks ? "unknown" : "notSent";
+        set(row, { state, message: null, worklogId: mark?.worklogId ?? null });
+      }
+      if (mounted.current) setError(errorMessage(e));
+    } finally {
+      if (mounted.current) setPosting(false);
+    }
+  }
+
+  function stopPosting() {
+    setStopping(true);
+    void api.stopPosting().catch(() => setStopping(false));
+  }
+
   function leave(how: "close" | "back") {
     if (how === "close") onClose();
     else {
@@ -356,6 +404,7 @@ export function LogToJiraDialog({
   const drafting = step === "draft" && !failure;
   function requestClose() {
     if (drafting) void cancelClaude();
+    else if (posting) stopPosting();
     else if (step === "review") setLeaving("close");
     else onClose();
   }
@@ -375,7 +424,31 @@ export function LogToJiraDialog({
 
   let content;
   let footer;
-  if (step === "review" && draft && prepared) {
+  if (step === "result" && prepared) {
+    const again = chosen.filter((row) => canSendAgain(results[rowKey(row)]));
+    content = (
+      <PostResults
+        rows={chosen}
+        tickets={prepared.tickets}
+        results={results}
+        posting={posting}
+        stopping={stopping}
+        onChecked={(key, result) => setResults((now) => ({ ...now, [key]: result }))}
+      />
+    );
+    footer = posting ? (
+      <Button disabled={stopping} onClick={stopPosting}>
+        Stop after this one
+      </Button>
+    ) : (
+      <>
+        {again.length > 0 && <Button onClick={() => setToConfirm(again)}>Send {plural(again.length, "worklog", "worklogs")} again…</Button>}
+        <Button variant="primary" onClick={onClose}>
+          Done
+        </Button>
+      </>
+    );
+  } else if (step === "review" && draft && prepared) {
     const sum = totals(draft, edits.ticked);
     const left = sum.approvedMs - sum.coveredMs;
     content = (
@@ -411,7 +484,17 @@ export function LogToJiraDialog({
         </dl>
         <div className="flex gap-2">
           <Button onClick={() => setLeaving("back")}>Back</Button>
-          <Button onClick={requestClose}>Close</Button>
+          <Button
+            variant="primary"
+            icon={<Send size={16} />}
+            disabled={sum.rows === 0 || busy !== null}
+            onClick={() => {
+              const ticked = draft.rows.filter((row) => isTicked(row, edits.ticked));
+              setToConfirm(ticked.map((row) => ({ ...row, comment: edits.comments[rowKey(row)] ?? row.comment })));
+            }}
+          >
+            Post {plural(sum.rows, "worklog", "worklogs")}…
+          </Button>
         </div>
       </div>
     );
@@ -430,7 +513,7 @@ export function LogToJiraDialog({
         <p className="text-md font-semibold text-fg">{cancelling ? "Cancelling…" : "Claude is drafting your worklogs"}</p>
         <p className="max-w-md text-base text-muted">
           Matching {plural(entries.length, "entry", "entries")} to {plural(prepared.tickets.length, "ticket", "tickets")}. This can
-          take up to two minutes. Nothing is posted to Jira.
+          take up to two minutes. Nothing is posted to Jira before you have reviewed it.
         </p>
       </div>
     );
@@ -477,7 +560,7 @@ export function LogToJiraDialog({
       >
         {jira.connection
           ? (jira.connection.tokenError ?? "It is no longer in Windows Credential Manager. Enter it again with Replace token.")
-          : "Connect your Jira Cloud site on the Sources page first. The app only reads your tickets."}
+          : "Connect your Jira Cloud site on the Sources page first."}
       </EmptyState>
     );
     footer = <Button onClick={onClose}>Close</Button>;
@@ -533,12 +616,18 @@ export function LogToJiraDialog({
           </p>
         )}
         {prepared && entries.length === 0 && (
-          <EmptyState icon={<ListChecks size={20} />} title="No approved entries">
-            {prepared.days.some((d) => d.draftCount > 0)
-              ? "There are only drafts. Approve them on the Review page, then come back."
-              : "Approve entries on the Review page first. Only approved entries are logged."}
+          <EmptyState
+            icon={<ListChecks size={20} />}
+            title={prepared.logged.length > 0 ? "Nothing left to log" : "No approved entries"}
+          >
+            {prepared.logged.length > 0
+              ? "Every approved entry is logged to Jira already, or may be."
+              : prepared.days.some((d) => d.draftCount > 0)
+                ? "There are only drafts. Approve them on the Review page, then come back."
+                : "Approve entries on the Review page first. Only approved entries are logged."}
           </EmptyState>
         )}
+        {prepared && prepared.logged.length > 0 && <Logged entries={prepared.logged} />}
         {prepared && entries.length > 0 && (
           <Prepared
             prepared={prepared}
@@ -630,7 +719,7 @@ export function LogToJiraDialog({
         open
         onOpenChange={(open) => !open && requestClose()}
         title="Log to Jira"
-        description="Turn approved entries into Jira worklogs. Posting is not available yet: this version ends with the review."
+        description="Turn approved entries into Jira worklogs. Nothing is posted before you review and confirm it."
         width={step === "review" ? "xl" : "lg"}
         footer={footer}
       >
@@ -652,7 +741,45 @@ export function LogToJiraDialog({
       >
         The draft and your changes to it are not saved. Your entries stay as they are.
       </ConfirmDialog>
+      {toConfirm && prepared && jira?.connection && (
+        <ConfirmPost
+          draftId={prepared.input.id}
+          site={jira.connection.site}
+          rows={toConfirm}
+          unmatched={step === "review" ? (draft?.unmatched.length ?? 0) : 0}
+          onCancel={() => setToConfirm(null)}
+          onConfirm={() => {
+            if (step === "review") setChosen(toConfirm);
+            void post(toConfirm);
+          }}
+        />
+      )}
     </>
+  );
+}
+
+/** Entries left out because they are logged, or may be. */
+function Logged({ entries }: { entries: LoggedEntry[] }) {
+  const unsure = entries.filter((e) => !e.confirmed).length;
+  return (
+    <Banner
+      tone={unsure > 0 ? "warn" : "info"}
+      title={`${plural(entries.length, "approved entry is", "approved entries are")} left out`}
+    >
+      <p>
+        {unsure === 0
+          ? "Already logged to Jira:"
+          : `Already logged to Jira, or perhaps: ${plural(unsure, "entry was", "entries were")} not confirmed. Check ${unsure === 1 ? "it" : "them"} from the Review page.`}
+      </p>
+      <ul className="mt-1 max-h-32 space-y-0.5 overflow-y-auto text-sm" data-logged>
+        {entries.map((e) => (
+          <li key={e.id} className="tabular-nums">
+            {formatLongDate(e.date)}, {e.startTime} · {formatDuration(e.approvedMs)} · {e.ticketKey}
+            {!e.confirmed && " (not confirmed)"}
+          </li>
+        ))}
+      </ul>
+    </Banner>
   );
 }
 

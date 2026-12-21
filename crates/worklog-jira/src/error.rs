@@ -48,7 +48,8 @@ pub enum JiraError {
     #[error(
         "Jira rejected the sign-in (401). The token may have expired (tokens last at most \
          365 days); replace it. Also check the email address, and whether the token was \
-         created with scopes: if so it needs read:jira-user and read:jira-work."
+         created with scopes: if so it needs read:jira-user, read:jira-work and \
+         write:jira-work."
     )]
     Unauthorized,
     /// A token with scopes lacks the one this request needs.
@@ -65,6 +66,21 @@ pub enum JiraError {
          not allow API tokens."
     )]
     Forbidden,
+    /// 400 for a worklog. Jira answers this, not 403, without the project permission.
+    #[error(
+        "Jira did not accept the worklog (400). Your account may lack the permission \
+         \"Work on issues\" in this project."
+    )]
+    WorklogRejected,
+    /// 403 for a worklog.
+    #[error(
+        "Jira refused to add the worklog (403). Your account may lack permission, and a token \
+         with scopes needs write:jira-work."
+    )]
+    WorklogForbidden,
+    /// 413 for a worklog.
+    #[error("this ticket has reached Jira's limit of worklogs (413)")]
+    WorklogLimit,
     /// 404 or 410.
     #[error("not found in Jira, or not visible to your account (404)")]
     NotFound,
@@ -116,6 +132,9 @@ impl JiraError {
             Self::Unauthorized => "unauthorized",
             Self::MissingScope { .. } => "missing_scope",
             Self::Forbidden => "forbidden",
+            Self::WorklogRejected => "worklog_rejected",
+            Self::WorklogForbidden => "worklog_forbidden",
+            Self::WorklogLimit => "worklog_limit",
             Self::NotFound => "not_found",
             Self::SiteNotFound => "site_not_found",
             Self::RateLimited { .. } => "rate_limited",

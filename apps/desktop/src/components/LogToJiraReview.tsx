@@ -23,7 +23,7 @@ export function rowKey(row: Pick<DraftRow, "date" | "ticketKey">): string {
 }
 
 /** Low confidence starts unticked; under a minute is never posted. */
-function isTicked(row: DraftRow, ticked: Edits["ticked"]): boolean {
+export function isTicked(row: DraftRow, ticked: Edits["ticked"]): boolean {
   return row.canPost && (ticked[rowKey(row)] ?? row.confidence !== "low");
 }
 
@@ -146,9 +146,9 @@ export function DraftReview({
   const days = draft.days.filter((d) => d.approvedMs > 0 || d.draftCount > 0);
   return (
     <div ref={root} className="space-y-6">
-      <Banner title="Nothing is posted to Jira">
-        Posting comes in a later version. For now, judge the matching: is each entry on the right ticket, and does the
-        comment say what you did? Everyone who can see a ticket will be able to read its comments.
+      <Banner title="Nothing is posted yet">
+        Is each entry on the right ticket, and does the comment say what you did? Everyone who can see a ticket can read
+        its worklog comments. Only ticked rows are posted, after one more question.
       </Banner>
       <p className="sr-only" role="status">
         {moved?.message}

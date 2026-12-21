@@ -9,7 +9,7 @@ use std::time::Duration;
 use chrono::{DateTime, TimeZone, Utc};
 use serde_json::{Value, json};
 use worklog_credentials::Secret;
-use worklog_http::{Auth, HttpClient, HttpError, HttpResponse};
+use worklog_http::{Auth, HttpClient, HttpError, HttpResponse, WriteClient};
 use worklog_jira::{AccountEmail, CloudId, JiraApi, JiraEndpoint, JiraSite, WaitPolicy, Waiter};
 
 pub const TOKEN: &str = "ATATT_TestTokenMustNeverLeak_0123456789";
@@ -177,6 +177,56 @@ impl HttpClient for FakeJira {
             Some(queue) => queue[0].clone(),
             None => Ok(status(404, &[])),
         }
+    }
+}
+
+/// Answers each `POST` with the next of `answers` and keeps what was sent. A `POST` beyond
+/// them panics, so a second one never goes unnoticed.
+#[derive(Debug)]
+pub struct FakeWriter {
+    base: String,
+    answers: Mutex<Vec<Result<HttpResponse, HttpError>>>,
+    /// Path and body of each request.
+    pub sent: Mutex<Vec<(String, Value)>>,
+}
+
+impl FakeWriter {
+    pub fn new(
+        endpoint: &JiraEndpoint,
+        answers: impl IntoIterator<Item = Result<HttpResponse, HttpError>>,
+    ) -> Self {
+        Self {
+            base: endpoint.base().to_owned(),
+            answers: Mutex::new(answers.into_iter().collect()),
+            sent: Mutex::default(),
+        }
+    }
+
+    pub fn count(&self) -> usize {
+        self.sent.lock().unwrap().len()
+    }
+}
+
+impl WriteClient for FakeWriter {
+    fn post_json(
+        &self,
+        url: &str,
+        _: &[(&str, &str)],
+        auth: Auth<'_>,
+        body: &str,
+    ) -> Result<HttpResponse, HttpError> {
+        let path = url.strip_prefix(&self.base).expect("only the API root");
+        match auth {
+            Auth::Basic { user, token } => assert_eq!((user, token.expose()), (EMAIL, TOKEN)),
+            other => panic!("Jira uses Basic authentication, not {other:?}"),
+        }
+        let body = serde_json::from_str(body).unwrap();
+        self.sent.lock().unwrap().push((path.to_owned(), body));
+        self.answers.lock().unwrap().remove(0)
+    }
+
+    fn delete(&self, _: &str, _: &[(&str, &str)], _: Auth<'_>) -> Result<HttpResponse, HttpError> {
+        panic!("nothing is deleted in this stage")
     }
 }
 

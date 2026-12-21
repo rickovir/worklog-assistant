@@ -191,7 +191,7 @@ pub fn find_ticket(api: &JiraApi<'_>, key: &str) -> Result<Ticket, JiraError> {
 }
 
 /// `[A-Z][A-Z0-9_]*-[0-9]+`: safe in the path as it is.
-fn is_ticket_key(text: &str) -> bool {
+pub(crate) fn is_ticket_key(text: &str) -> bool {
     let Some((project, number)) = text.split_once('-') else {
         return false;
     };

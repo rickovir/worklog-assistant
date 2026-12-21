@@ -643,6 +643,11 @@ function handle(cmd: string, args: Args): unknown {
     case "draft_without_claude":
     case "assign_draft_entries":
     case "close_worklog_draft":
+    case "find_logged_time":
+    case "post_worklogs":
+    case "stop_posting":
+    case "check_worklog":
+    case "get_worklog_marks":
       return handleDrafting(cmd, args!, () => jiraTickets(draftCase === "many" ? "many" : jira.connection!.query));
     case "get_privacy_settings":
       return privacy;

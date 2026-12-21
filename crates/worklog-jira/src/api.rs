@@ -1,6 +1,7 @@
 //! Jira Cloud REST API access: sign-in, rate limits and retries (ADR-0022).
 //!
-//! - Requests go one at a time, `GET` only, to one API root.
+//! - Requests go one at a time to one API root. This module only sends `GET`s; the one
+//!   `POST` is in `worklogs`.
 //! - A 429 is waited out (`Retry-After`, else `X-RateLimit-Reset`, else one minute) within
 //!   a budget; beyond it the request fails as rate limited.
 //! - 5xx answers and dropped connections are retried with backoff.
@@ -21,6 +22,11 @@ use crate::site::{AccountEmail, JiraEndpoint, TokenKind};
 pub(crate) const SCOPE_USER: &str = "read:jira-user";
 /// Classic scope for tickets.
 pub(crate) const SCOPE_WORK: &str = "read:jira-work";
+/// Classic scope for adding a worklog.
+pub(crate) const SCOPE_WRITE: &str = "write:jira-work";
+
+/// Waits for a rate limit before one request fails as rate limited.
+const MAX_RATE_WAITS: u32 = 3;
 
 /// Sends `GET`s with waits and retries. It knows nothing about signing in, so the one
 /// request that must not carry a token uses it too.
@@ -112,21 +118,7 @@ impl<'a> Requester<'a> {
             match self.judge(response) {
                 Verdict::Done(response) => return Ok(response),
                 Verdict::WaitAndRetry(wait, until) => {
-                    let total = self.waited.get().saturating_add(wait);
-                    if rate_waits == 3
-                        || wait > self.policy.max_single_wait
-                        || total > self.policy.max_total_wait
-                    {
-                        return Err(JiraError::RateLimited { until });
-                    }
-                    rate_waits += 1;
-                    tracing::info!(
-                        url = loggable_url(url),
-                        seconds = wait.as_secs(),
-                        "waiting for the Jira rate limit"
-                    );
-                    self.waited.set(total);
-                    self.waiter.wait(wait);
+                    self.wait_for_rate_limit(wait, until, &mut rate_waits)?;
                 }
                 Verdict::Fail(JiraError::Server { .. }) if may_retry => {
                     tracing::warn!(
@@ -147,6 +139,28 @@ impl<'a> Requester<'a> {
                 }
             }
         }
+    }
+
+    /// Waits until the rate limit resets, or fails when that takes longer than the policy
+    /// allows. `waits` counts the waits of one request.
+    fn wait_for_rate_limit(
+        &self,
+        wait: Duration,
+        until: Option<DateTime<Utc>>,
+        waits: &mut u32,
+    ) -> Result<(), JiraError> {
+        let total = self.waited.get().saturating_add(wait);
+        if *waits == MAX_RATE_WAITS
+            || wait > self.policy.max_single_wait
+            || total > self.policy.max_total_wait
+        {
+            return Err(JiraError::RateLimited { until });
+        }
+        *waits += 1;
+        tracing::info!(seconds = wait.as_secs(), "waiting for the Jira rate limit");
+        self.waited.set(total);
+        self.waiter.wait(wait);
+        Ok(())
     }
 
     fn backoff(&self, failures: &mut u32) {
@@ -215,6 +229,28 @@ impl<'a> JiraApi<'a> {
         self.signed_in.set(true);
     }
 
+    /// The address of `path` (`/rest/api/3/…`).
+    pub(crate) fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.endpoint.base())
+    }
+
+    pub(crate) fn auth(&self) -> Auth<'_> {
+        Auth::Basic {
+            user: self.email.as_str(),
+            token: self.token,
+        }
+    }
+
+    /// Waits out a 429 that answered a request sent outside [`Requester::get`].
+    pub(crate) fn wait_out(
+        &self,
+        response: &HttpResponse,
+        waits: &mut u32,
+    ) -> Result<(), JiraError> {
+        let (wait, until) = self.requester.rate_limit(response);
+        self.requester.wait_for_rate_limit(wait, until, waits)
+    }
+
     /// `GET` a JSON value from `path` (`/rest/api/3/…`). `scope` is the classic scope the
     /// request needs.
     ///
@@ -225,12 +261,7 @@ impl<'a> JiraApi<'a> {
         path: &str,
         scope: &'static str,
     ) -> Result<T, JiraError> {
-        let url = format!("{}{path}", self.endpoint.base());
-        let auth = Auth::Basic {
-            user: self.email.as_str(),
-            token: self.token,
-        };
-        let response = match self.requester.get(&url, Some(auth)) {
+        let response = match self.requester.get(&self.url(path), Some(self.auth())) {
             Err(JiraError::Unauthorized)
                 if self.is_signed_in() && self.token_kind() == TokenKind::Scoped =>
             {

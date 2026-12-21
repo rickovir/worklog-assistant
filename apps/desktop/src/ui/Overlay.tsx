@@ -102,6 +102,7 @@ export function ConfirmDialog({
   children,
   confirmLabel,
   danger = false,
+  disabled = false,
   onConfirm,
 }: {
   open: boolean;
@@ -110,6 +111,8 @@ export function ConfirmDialog({
   children?: ReactNode;
   confirmLabel: string;
   danger?: boolean;
+  /** While what you need to know first is still loading. */
+  disabled?: boolean;
   onConfirm: () => Promise<unknown> | void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -127,6 +130,7 @@ export function ConfirmDialog({
           <Button
             variant={danger ? "danger" : "primary"}
             loading={busy}
+            disabled={busy || disabled}
             onClick={async () => {
               setBusy(true);
               try {
