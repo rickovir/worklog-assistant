@@ -845,8 +845,11 @@ export interface RowComment {
   comment: string;
 }
 
-/** `failed` is not in Jira, `unknown` perhaps, `notSent` was never sent. */
-export type WorklogState = "posted" | "failed" | "unknown" | "notSent";
+/**
+ * `failed` is not in Jira, `unknown` perhaps, `notSent` was never sent. `removed` was in Jira
+ * and is gone; only checking and removing answer it.
+ */
+export type WorklogState = "posted" | "failed" | "unknown" | "notSent" | "removed";
 
 /** The result of one row. */
 export interface PostedRow {
@@ -878,8 +881,16 @@ export interface WorklogMark {
   ticketKey: string;
   /** `false` while its outcome is unknown. */
   confirmed: boolean;
+  /** It was in Jira, and its removal was not confirmed. */
+  removing: boolean;
   /** The entry was reopened or changed since. */
   changed: boolean;
+  /** Where the worklog went, for which day, and the time sent. */
+  site: string;
+  date: string;
+  seconds: number;
+  /** Entries in this worklog, also those that are gone since. */
+  entryCount: number;
 }
 
 export const api = {
@@ -932,8 +943,10 @@ export const api = {
   },
   /** Ends posting after the worklog that is being sent. */
   stopPosting: () => invoke<void>("stop_posting"),
-  /** Looks in Jira for a worklog that was not confirmed. */
+  /** Looks in Jira for a worklog whose posting or removal was not confirmed. */
   checkWorklog: (worklogId: number) => invoke<CheckedWorklog>("check_worklog", { worklogId }),
+  /** Removes a worklog the app posted from Jira. Rejects when nothing was removed. */
+  removeWorklog: (worklogId: number) => invoke<CheckedWorklog>("remove_worklog", { worklogId }),
   /** Where these entries are logged; does not ask Jira. */
   getWorklogMarks: (entryIds: number[]) => invoke<WorklogMark[]>("get_worklog_marks", { entryIds }),
   getPrivacySettings: () => invoke<PrivacyPolicy>("get_privacy_settings"),

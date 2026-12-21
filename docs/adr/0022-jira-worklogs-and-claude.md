@@ -1,8 +1,8 @@
 # ADR-0022: Jira worklogs from approved entries, drafted by Claude
 
-- Status: Accepted (Stages 13.1 to 13.6 implemented: reading Jira, the connection in
-  Sources, the drafting rules, the Claude runner with its settings, the Log to Jira dialog
-  and posting; removing a posted worklog comes with 13.7)
+- Status: Accepted (Stages 13.1 to 13.7 implemented: reading Jira, the connection in
+  Sources, the drafting rules, the Claude runner with its settings, the Log to Jira dialog,
+  posting, and removing a posted worklog)
 - Date: 2026-12-19
 - Builds on: ADR-0012 (credentials), ADR-0015 (connector structure), ADR-0018 (entries)
 - Amends: ADR-0009 ("all connectors are read-only", "`git.exe` is the only external
@@ -113,8 +113,8 @@ another system. Both are allowed here only within the limits below.
 - Ticket lists hold at most 200 tickets and say when there are more. Only summary, type,
   status and parent are requested; descriptions, comments and people are not.
 - Errors are written by the app and never quote Jira's response.
-- Rate limits and retries follow the GitHub connector, for `GET` only. Of a `POST` only a
-  429 is waited out and sent again: with it Jira says that it did nothing.
+- Rate limits and retries follow the GitHub connector, for `GET` only. Of a `POST` or
+  `DELETE` only a 429 is waited out and sent again: with it Jira says that it did nothing.
 
 ### Drafting rules (`worklog-drafting`)
 
@@ -193,6 +193,30 @@ worklog in Jira lets you check (§6 of the proposal).
 - **Nobody gets an email**: worklogs are sent with `notifyUsers=false` (decided in 13.6).
   Jira adjusts the remaining estimate itself (decision H).
 
+### Removing a posted worklog (decision G)
+
+- **Only what the app posted.** A removal names the app's own row, never a ticket or an id
+  of Jira, and the row must be `posted` with the id Jira gave. The site the worklog went to
+  must be connected; the connection's row id is not enough, as SQLite uses it again.
+- One at a time, after a question that names the ticket, date, time, site and the other
+  entries in the worklog. It is on the entry in Review, not in the result of a batch: there
+  the draft is still open, and its rows could be posted again by habit.
+- **Marked before it is sent**, like posting. The worklog becomes `unknown` and keeps Jira's
+  id, so its entries stay locked through a timeout, a 5xx or a crash. **Check in Jira** then
+  looks for the id in the complete list: not there means `removed`, there means `posted`
+  again, but the latter only a minute after the request, as Jira may still be working on it.
+- **A 404 alone is not "gone".** Jira also answers it when time tracking is off or the
+  ticket is hidden. Only when the complete list can be read and lacks the worklog does it
+  count as removed, and the app says that it may have been moved to another ticket, where it
+  would still be. Otherwise it stays `posted`.
+- An id that is not a number is refused, because the same address without an id removes
+  several worklogs at once.
+- `notifyUsers=false` and Jira's own estimate adjustment, as for posting. The request goes
+  through the same sending code: only a 429 is sent again.
+- Posting, checking and removing share one guard, so a second click sends nothing.
+- A worklog can be removed only while one of its entries still exists. If all of them were
+  split or deleted, no mark is left, and it is removed in Jira itself.
+
 ### The MCP server is paused (decision J)
 
 Stage 11 stops after 11.2. `worklog-mcp` stays as it is, as a library without a program.
@@ -200,8 +224,12 @@ Stage 11 stops after 11.2. `worklog-mcp` stays as it is, as a library without a 
 ## Consequences
 
 - Work data leaves the machine in two new ways, to Anthropic and to Jira, each time because you asked for it.
-- `worklog-jira` adds worklogs and changes nothing else; a test in the crate enforces this
-  and must be changed deliberately for 13.7.
+- `worklog-jira` adds worklogs, removes one by its id, and changes nothing else; a test in
+  the crate enforces this and must be changed deliberately for anything more.
+- The app deletes data in another system. Nothing in Jira brings a removed worklog back, but
+  its entries stay in the app and can be logged again.
+- A worklog moved to another ticket in Jira looks gone to the app. Its time could then be
+  logged twice, which is why the app says so.
 - A site reached only through its own domain or on Atlassian's government cloud cannot be
   connected.
 - Jira credentials are not evidence sources, so `orphaned_credentials` skips them; the Jira

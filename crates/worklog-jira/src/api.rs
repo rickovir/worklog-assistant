@@ -1,7 +1,7 @@
 //! Jira Cloud REST API access: sign-in, rate limits and retries (ADR-0022).
 //!
-//! - Requests go one at a time to one API root. This module only sends `GET`s; the one
-//!   `POST` is in `worklogs`.
+//! - Requests go one at a time to one API root. This module only sends `GET`s; the
+//!   one `POST` and the one `DELETE` are in `worklogs`.
 //! - A 429 is waited out (`Retry-After`, else `X-RateLimit-Reset`, else one minute) within
 //!   a budget; beyond it the request fails as rate limited.
 //! - 5xx answers and dropped connections are retried with backoff.
@@ -13,7 +13,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use serde::de::DeserializeOwned;
 use worklog_credentials::Secret;
-use worklog_http::{Auth, HttpClient, HttpError, HttpResponse, WaitPolicy, Waiter, loggable_url};
+use worklog_http::{Auth, HttpClient, HttpError, HttpResponse, WaitPolicy, Waiter};
 
 use crate::error::JiraError;
 use crate::site::{AccountEmail, JiraEndpoint, TokenKind};
@@ -22,7 +22,7 @@ use crate::site::{AccountEmail, JiraEndpoint, TokenKind};
 pub(crate) const SCOPE_USER: &str = "read:jira-user";
 /// Classic scope for tickets.
 pub(crate) const SCOPE_WORK: &str = "read:jira-work";
-/// Classic scope for adding a worklog.
+/// Classic scope for adding and removing a worklog.
 pub(crate) const SCOPE_WRITE: &str = "write:jira-work";
 
 /// Waits for a rate limit before one request fails as rate limited.
@@ -121,20 +121,12 @@ impl<'a> Requester<'a> {
                     self.wait_for_rate_limit(wait, until, &mut rate_waits)?;
                 }
                 Verdict::Fail(JiraError::Server { .. }) if may_retry => {
-                    tracing::warn!(
-                        url = loggable_url(url),
-                        status,
-                        "Jira server error; retrying"
-                    );
+                    // No address: its path can name a ticket.
+                    tracing::warn!(status, "Jira server error; retrying");
                     self.backoff(&mut server_failures);
                 }
                 Verdict::Fail(err) => {
-                    tracing::info!(
-                        url = loggable_url(url),
-                        status,
-                        code = err.code(),
-                        "Jira request failed"
-                    );
+                    tracing::info!(status, code = err.code(), "Jira request failed");
                     return Err(err);
                 }
             }

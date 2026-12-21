@@ -430,14 +430,15 @@ impl Drafting {
         Ok(ToPost { connection, rows })
     }
 
-    /// Reserves posting until the guard is dropped, so a second click sends nothing.
+    /// Reserves posting, checking and removing until the guard is dropped, so a second click
+    /// sends nothing.
     pub(crate) fn start_posting(&self) -> Result<MutexGuard<'_, ()>, CommandError> {
         let guard = match self.posting.try_lock() {
             Ok(guard) => guard,
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => {
                 return Err(CommandError::InvalidInput(
-                    "Worklogs are already being posted or checked.".to_owned(),
+                    "Worklogs are already being posted, checked or removed.".to_owned(),
                 ));
             }
         };

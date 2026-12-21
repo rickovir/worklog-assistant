@@ -29,12 +29,12 @@ const TOKEN: &str = "ATATT_PostingTokenMustNeverAppear";
 const EMAIL: &str = "me@corp.example";
 const DAY: &str = "2026-12-07";
 
-/// What Jira does with the next worklog.
+/// What Jira does with the next request to add or remove a worklog.
 #[derive(Debug, Clone, Copy)]
 enum Answer {
-    Add,
-    /// Adds it, but the answer gets lost.
-    AddAndTimeOut,
+    Do,
+    /// Does it, but the answer gets lost.
+    DoAndTimeOut,
     /// The request gets lost.
     TimeOut,
     Refuse(u16),
@@ -48,10 +48,12 @@ enum Answer {
 struct FakeJira {
     db: PathBuf,
     worklogs: Mutex<Vec<(String, Value)>>,
-    /// Then `Add`.
+    /// Then `Do`.
     answers: Mutex<VecDeque<Answer>>,
     /// Path and body of each POST.
     posts: Mutex<Vec<(String, Value)>>,
+    /// Path of each DELETE.
+    removals: Mutex<Vec<String>>,
     /// Answers 404 to lists of worklogs.
     hides_tickets: bool,
 }
@@ -69,9 +71,18 @@ impl FakeJira {
             .unwrap();
     }
 
+    /// Removes a worklog; `false` when it is not there.
+    fn take(&self, ticket: &str, id: &str) -> bool {
+        let mut worklogs = self.worklogs.lock().unwrap();
+        let before = worklogs.len();
+        worklogs.retain(|(of, worklog)| of != ticket || worklog["id"] != id);
+        worklogs.len() < before
+    }
+
     fn add(&self, ticket: &str, body: &Value) -> String {
         let mut worklogs = self.worklogs.lock().unwrap();
-        let id = (10_000 + worklogs.len()).to_string();
+        // Never one that was used before.
+        let id = (10_000 + self.posts.lock().unwrap().len() * 100 + worklogs.len()).to_string();
         worklogs.push((
             ticket.to_owned(),
             json!({
@@ -165,9 +176,9 @@ impl WriteClient for FakeJira {
 
         self.posts.lock().unwrap().push((path, body.clone()));
         let next = self.answers.lock().unwrap().pop_front();
-        match next.unwrap_or(Answer::Add) {
-            Answer::Add => answer(201, &json!({ "id": self.add(&ticket, &body) })),
-            Answer::AddAndTimeOut => {
+        match next.unwrap_or(Answer::Do) {
+            Answer::Do => answer(201, &json!({ "id": self.add(&ticket, &body) })),
+            Answer::DoAndTimeOut => {
                 self.add(&ticket, &body);
                 Err(HttpError::Timeout)
             }
@@ -177,8 +188,43 @@ impl WriteClient for FakeJira {
         }
     }
 
-    fn delete(&self, _: &str, _: &[(&str, &str)], _: Auth<'_>) -> Result<HttpResponse, HttpError> {
-        panic!("nothing is deleted in this stage")
+    fn delete(
+        &self,
+        url: &str,
+        _: &[(&str, &str)],
+        _: Auth<'_>,
+    ) -> Result<HttpResponse, HttpError> {
+        self.database_is_free();
+        let path = path_of(url);
+        let (ticket, id) = path
+            .strip_prefix("issue/")
+            .and_then(|rest| rest.strip_suffix("?notifyUsers=false"))
+            .and_then(|rest| rest.split_once("/worklog/"))
+            .unwrap();
+        // It was marked before it was sent.
+        let store = open(&self.db).unwrap();
+        let marked = (1..=20)
+            .filter_map(|id| store.jira_worklog(JiraWorklogId(id)).unwrap())
+            .find(|worklog| worklog.worklog_id.as_deref() == Some(id))
+            .unwrap();
+        assert_eq!(marked.state, JiraWorklogState::Unknown);
+        drop(store);
+
+        self.removals.lock().unwrap().push(path.clone());
+        let next = self.answers.lock().unwrap().pop_front();
+        match next.unwrap_or(Answer::Do) {
+            Answer::Do if self.take(ticket, id) => {
+                Ok(HttpResponse::new(204, Vec::new(), String::new()))
+            }
+            Answer::Do => answer(404, &json!({ "errorMessages": [SEED] })),
+            Answer::DoAndTimeOut => {
+                assert!(self.take(ticket, id));
+                Err(HttpError::Timeout)
+            }
+            Answer::TimeOut => Err(HttpError::Timeout),
+            Answer::Refuse(status) => answer(status, &json!({ "errorMessages": [SEED] })),
+            Answer::Crash => panic!("the app died"),
+        }
     }
 }
 
@@ -213,6 +259,7 @@ impl App {
                 worklogs: Mutex::default(),
                 answers: Mutex::default(),
                 posts: Mutex::default(),
+                removals: Mutex::default(),
                 hides_tickets: false,
             },
             db,
@@ -360,6 +407,23 @@ impl App {
         self.with(|db, outside, drafting| check(db, outside, drafting, JiraWorklogId(id), now))
     }
 
+    fn remove(&mut self, id: i64) -> Result<CheckedWorklog, CommandError> {
+        self.with(|db, outside, drafting| remove(db, outside, drafting, JiraWorklogId(id)))
+    }
+
+    fn removals(&self) -> usize {
+        self.jira.removals.lock().unwrap().len()
+    }
+
+    /// With the first entry posted on DEMO-12, as worklog 1.
+    fn posted() -> (Self, u64) {
+        let mut app = Self::new(1);
+        let id = app.draft();
+        let results = app.post(id, &rows(&["DEMO-12"])).unwrap();
+        assert_eq!(states(&results), [ResultState::Posted]);
+        (app, id)
+    }
+
     fn posts(&self) -> usize {
         self.jira.posts.lock().unwrap().len()
     }
@@ -462,7 +526,7 @@ fn logged_entries_are_not_offered_or_sent_again() {
 fn a_timeout_is_unknown_ends_the_batch_and_is_found_by_the_check() {
     let mut app = App::new(3);
     let id = app.draft();
-    app.answers(&[Answer::Add, Answer::AddAndTimeOut]);
+    app.answers(&[Answer::Do, Answer::DoAndTimeOut]);
     let results = app
         .post(id, &rows(&["DEMO-12", "DEMO-13", "DEMO-14"]))
         .unwrap();
@@ -700,6 +764,167 @@ fn a_draft_belongs_to_the_connection_it_was_made_with() {
     assert_eq!(app.posts(), 0);
 }
 
+// ----- removing --------------------------------------------------------------------------
+
+#[test]
+fn a_removed_worklog_is_gone_and_its_entries_can_be_logged_again() {
+    let (mut app, id) = App::posted();
+    let mark = serde_json::to_value(&app.marks()[0]).unwrap();
+    assert_eq!(
+        mark,
+        json!({ "entryId": app.entries[0], "worklogId": 1, "ticketKey": "DEMO-12",
+                "confirmed": true, "removing": false, "changed": false,
+                "site": "demo.atlassian.net", "date": DAY, "seconds": 3600, "entryCount": 1 })
+    );
+    let removed = app.remove(1).unwrap();
+    assert_eq!(removed, checked(ResultState::Removed, None));
+    assert_eq!(app.state_of(1), JiraWorklogState::Removed);
+    assert!(app.marks().is_empty());
+    let path = app.jira.removals.lock().unwrap()[0].clone();
+    assert!(path.starts_with("issue/DEMO-12/worklog/10"), "{path}");
+    assert!(app.jira.worklogs.lock().unwrap().is_empty());
+
+    // Not twice, and a check asks nothing.
+    assert!(message(app.remove(1)).contains("only a worklog that is in Jira"));
+    app.jira.hides_tickets = true;
+    let again = app.check(1, TimeDelta::zero()).unwrap();
+    assert_eq!(again.state, ResultState::Removed);
+    assert_eq!(app.removals(), 1);
+
+    let results = app.post(id, &rows(&["DEMO-12"])).unwrap();
+    assert_eq!(states(&results), [ResultState::Posted]);
+    assert_eq!(app.marks()[0].worklog_id, 2);
+}
+
+#[test]
+fn an_unclear_removal_stays_locked_until_the_check_says_that_it_is_gone() {
+    let (mut app, id) = App::posted();
+    app.answers(&[Answer::DoAndTimeOut]);
+    let unclear = app.remove(1).unwrap();
+    assert_eq!(unclear.state, ResultState::Unknown);
+    assert!(unclear.message.unwrap().contains("Check in Jira"));
+    let marks = app.marks();
+    assert!(marks[0].removing && !marks[0].confirmed);
+
+    // Neither logged again nor removed again.
+    let results = app.post(id, &rows(&["DEMO-12"])).unwrap();
+    assert_eq!(states(&results), [ResultState::NotSent]);
+    assert!(app.remove(1).is_err());
+    assert_eq!((app.posts(), app.removals()), (1, 1));
+
+    // A check without an answer changes nothing.
+    app.jira.hides_tickets = true;
+    assert!(app.check(1, TimeDelta::hours(1)).is_err());
+    assert!(app.marks()[0].removing);
+    app.jira.hides_tickets = false;
+
+    let gone = app.check(1, TimeDelta::zero()).unwrap();
+    assert_eq!(gone.state, ResultState::Removed);
+    let results = app.post(id, &rows(&["DEMO-12"])).unwrap();
+    assert_eq!(states(&results), [ResultState::Posted]);
+}
+
+#[test]
+fn a_removal_that_did_not_happen_is_posted_again_after_a_minute() {
+    for lost in [Answer::TimeOut, Answer::Refuse(500), Answer::Refuse(408)] {
+        let (mut app, _) = App::posted();
+        app.answers(&[lost]);
+        assert_eq!(app.remove(1).unwrap().state, ResultState::Unknown);
+        let early = app.check(1, TimeDelta::seconds(30)).unwrap();
+        assert_eq!(early.state, ResultState::Unknown);
+        assert_eq!(app.state_of(1), JiraWorklogState::Unknown);
+        let later = app.check(1, TimeDelta::minutes(2)).unwrap();
+        assert_eq!(later.state, ResultState::Posted);
+        let marks = app.marks();
+        assert!(marks[0].confirmed && !marks[0].removing);
+        // It kept its id, so it can be removed now.
+        assert_eq!(app.remove(1).unwrap().state, ResultState::Removed);
+    }
+}
+
+#[test]
+fn a_refused_removal_leaves_the_worklog_posted() {
+    for status in [400, 401, 403, 409] {
+        let (mut app, _) = App::posted();
+        app.answers(&[Answer::Refuse(status)]);
+        let why = message(app.remove(1));
+        assert!(why.contains(&status.to_string()), "{why}");
+        assert!(!why.contains(SEED));
+        assert_eq!(app.state_of(1), JiraWorklogState::Posted);
+        assert_eq!(app.removals(), 1);
+        assert_eq!(app.remove(1).unwrap().state, ResultState::Removed);
+    }
+}
+
+#[test]
+fn a_404_frees_the_entries_only_when_the_worklog_is_seen_to_be_gone() {
+    let (mut app, _) = App::posted();
+    app.jira.hides_tickets = true;
+    app.answers(&[Answer::Refuse(404)]);
+    assert!(message(app.remove(1)).contains("404"));
+    app.jira.hides_tickets = false;
+    app.answers(&[Answer::Refuse(404)]);
+    assert!(app.remove(1).is_err(), "it is still in the list");
+    assert_eq!(app.state_of(1), JiraWorklogState::Posted);
+
+    // Removed or moved in Jira itself.
+    app.jira.worklogs.lock().unwrap().clear();
+    let gone = app.remove(1).unwrap();
+    assert_eq!(gone.state, ResultState::Removed);
+    assert!(gone.message.unwrap().contains("no longer on DEMO-12"));
+    assert!(app.marks().is_empty());
+}
+
+#[test]
+fn only_a_posted_worklog_of_the_connected_site_is_removed() {
+    let mut app = App::new(1);
+    assert!(app.remove(1).is_err(), "there is none");
+    let id = app.draft();
+    app.answers(&[Answer::Refuse(400), Answer::TimeOut]);
+    app.post(id, &rows(&["DEMO-12"])).unwrap();
+    app.post(id, &rows(&["DEMO-12"])).unwrap();
+    assert_eq!(app.state_of(1), JiraWorklogState::Failed);
+    assert_eq!(app.state_of(2), JiraWorklogState::Unknown);
+    assert!(app.remove(1).is_err());
+    assert!(app.remove(2).is_err());
+
+    let (mut app, _) = App::posted();
+    app.disconnect();
+    assert!(app.remove(1).is_err());
+    // The new connection gets the id of the old one.
+    app.connect("other.atlassian.net");
+    assert!(message(app.remove(1)).contains("demo.atlassian.net"));
+    assert_eq!(app.removals(), 0);
+    assert_eq!(app.state_of(1), JiraWorklogState::Posted);
+    app.disconnect();
+    app.connect("demo.atlassian.net");
+    assert_eq!(app.remove(1).unwrap().state, ResultState::Removed);
+}
+
+#[test]
+fn a_crash_during_a_removal_is_unknown_and_can_be_checked() {
+    let (mut app, _) = App::posted();
+    app.answers(&[Answer::Crash]);
+    let died = catch_unwind(AssertUnwindSafe(|| app.remove(1)));
+    assert!(died.is_err());
+    assert_eq!(app.state_of(1), JiraWorklogState::Unknown);
+    assert!(app.marks()[0].removing);
+    let later = app.check(1, TimeDelta::minutes(2)).unwrap();
+    assert_eq!(later.state, ResultState::Posted);
+}
+
+#[test]
+fn nothing_is_removed_while_worklogs_are_posted_checked_or_removed() {
+    let (mut app, _) = App::posted();
+    let refused = app.with(|db, outside, drafting| {
+        let _running = drafting.start_posting().unwrap();
+        message(remove(db, outside, drafting, JiraWorklogId(1)))
+    });
+    assert!(refused.contains("already being"), "{refused}");
+    assert_eq!(app.removals(), 0);
+    assert_eq!(app.state_of(1), JiraWorklogState::Posted);
+}
+
 #[test]
 fn time_already_logged_on_the_ticket_that_day_is_found() {
     let mut app = App::new(2);
@@ -779,18 +1004,34 @@ fn logs_of_posting() {
     tracing::subscriber::with_default(subscriber, || {
         let mut app = App::new(4);
         let id = app.draft();
-        app.answers(&[Answer::Add, Answer::Refuse(400), Answer::AddAndTimeOut]);
+        app.answers(&[Answer::Do, Answer::Refuse(400), Answer::DoAndTimeOut]);
         let wanted = rows(&["DEMO-12", "DEMO-13", "DEMO-14", "DEMO-15"]);
         app.with(|db, outside, drafting| logged_time(db, outside, drafting, id, &wanted))
             .unwrap();
         let results = app.post(id, &wanted).unwrap();
         let unknown = results[2].worklog_id.unwrap();
         app.check(unknown, TimeDelta::zero()).unwrap();
+        // Refused, not found on a hidden ticket, unclear and checked.
+        app.answers(&[
+            Answer::Refuse(403),
+            Answer::Refuse(404),
+            Answer::DoAndTimeOut,
+        ]);
+        app.remove(unknown).unwrap_err();
+        app.jira.hides_tickets = true;
+        app.remove(unknown).unwrap_err();
+        app.jira.hides_tickets = false;
+        app.remove(unknown).unwrap();
+        app.check(unknown, TimeDelta::zero()).unwrap();
+        app.remove(results[0].worklog_id.unwrap()).unwrap();
     });
     let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     for expected in [
         "posted=1 failed=1 unknown=1 not_sent=1",
         "checked a worklog found=true",
+        "removed=false unknown=true",
+        "removed=true unknown=false",
+        "checked a removal there=false",
     ] {
         assert!(log.contains(expected), "{expected} in {log}");
     }

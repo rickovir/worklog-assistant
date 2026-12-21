@@ -3,7 +3,7 @@
 //! Reads, from the Jira Cloud REST API v3 and for the one site you name: who the token
 //! belongs to, whether time tracking is on, your tickets (key, summary, type, status and
 //! parent), and which worklogs a ticket has. Ticket descriptions, comments and assignees
-//! are never requested. It writes one thing: a worklog.
+//! are never requested. It writes one thing: worklogs, which it adds and removes.
 //!
 //! - [`JiraSite`], [`CloudId`], [`AccountEmail`], [`JiraEndpoint`]: checked connection
 //!   details. Tokens with scopes go to `api.atlassian.com`, tokens without to the site.
@@ -12,10 +12,10 @@
 //!   connection set-up.
 //! - [`list_tickets`], [`find_ticket`]: tickets, kept in memory by the caller only.
 //!
-//! - [`post_worklog`]: adds a worklog, through a `WriteClient` the caller passes in. It
-//!   tells "not logged" from "nobody knows" ([`PostError`]) and never sends twice after an
-//!   unclear outcome.
-//! - [`find_worklog`], [`own_worklogs`]: what a ticket already has.
+//! - [`post_worklog`], [`remove_worklog`]: add or remove one worklog, through a
+//!   `WriteClient` the caller passes in. They tell "nothing happened" from "nobody knows"
+//!   ([`WriteError`]) and never send twice after an unclear outcome.
+//! - [`find_worklog`], [`has_worklog`], [`own_worklogs`]: what a ticket already has.
 //!
 //! Only `worklogs` uses the writing client of `worklog-http`; a test checks it. Tokens come
 //! from the Credential Manager and are never stored, logged or returned.
@@ -41,4 +41,7 @@ pub use tickets::{
     list_tickets,
 };
 pub use worklog_http::{SystemWaiter, WaitPolicy, Waiter};
-pub use worklogs::{NewWorklog, OwnWorklog, PostError, find_worklog, own_worklogs, post_worklog};
+pub use worklogs::{
+    NewWorklog, OwnWorklog, Removal, WriteError, find_worklog, has_worklog, own_worklogs,
+    post_worklog, remove_worklog,
+};

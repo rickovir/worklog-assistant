@@ -8,8 +8,9 @@
   and settings), tested with a fake program only. Stage 13.5 implemented (the Log to Jira
   dialog up to *Review*, without posting), tested with a fake Jira and made-up Claude
   answers only. Stage 13.6 implemented (posting, states, *Check in Jira*, the result step,
-  marks in Review), tested with a fake Jira only: **post one worklog to a test ticket by
-  hand before any batch.**
+  marks in Review), tested with a fake Jira only. Stage 13.7 implemented (removing a posted
+  worklog from the Review page, documents), tested with a fake Jira only: **post one worklog
+  to a test ticket by hand, and remove it, before any batch.**
 - Date: 2026-12-18
 - Scope: from your **approved entries** to **Jira worklogs** without leaving the app. The
   app fetches your Jira tickets, Claude matches entries to tickets and writes the
@@ -245,6 +246,9 @@ to a second post. Each worklog is written to the database **before** it is sent:
 | `unknown` | Timeout, lost connection, 5xx, or the app closed while sending | **Never resent automatically** |
 | `removed` | Removed through the app | Its entries can be posted again |
 
+- A removal (13.7) is saved before it is sent too: the worklog is `unknown` until Jira's
+  answer or **Check in Jira** makes it `removed` or `posted` again. Its entries stay locked
+  until then. No migration was needed: only a worklog that was in Jira has a `worklog_id`.
 - For `unknown`, **Check in Jira** reads the ticket's worklogs and looks for the random
   post id: found means `posted`. Not found lets you choose to send again.
 - A `pending` row found when the app starts becomes `unknown`.
@@ -391,6 +395,12 @@ v3 [OpenAPI description](https://dac-static.atlassian.com/cloud/jira/platform/sw
 | Filtering worklogs | `startedAfter` and `startedBefore` in Unix **milliseconds**; pages by `startAt` and `maxResults` (default 5,000), oldest first | S |
 | Reading our post id | `expand=properties` on the list returns each worklog's properties | S |
 | Rate limits | 429 with `Retry-After` in seconds and `X-RateLimit-Reset` as an ISO 8601 time | R |
+
+Checked again in 13.7 (S): removing one worklog answers 204, and 400 without the permission
+*Delete own worklogs*. `DELETE …/issue/{key}/worklog` **without an id** removes several
+worklogs at once, so the app refuses an id that is not a number. For `adjustEstimate=auto`
+the description says that removing *reduces* the estimate, probably copied from adding; look
+at a ticket with an estimate when you try it.
 
 Found on the way, for 13.6 and 13.7:
 

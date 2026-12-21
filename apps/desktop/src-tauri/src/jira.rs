@@ -1,6 +1,6 @@
 //! Jira Cloud connection commands (ADR-0022): connect one site, replace or remove its
 //! token, check access, and list tickets to judge the ticket query. Everything here only
-//! reads from Jira; `posting` adds worklogs through [`with_client`].
+//! reads from Jira; `posting` adds and removes worklogs through [`with_client`].
 //!
 //! The token arrives from the frontend once, is wrapped in [`Secret`] at once, checked
 //! against Jira and stored only in the Windows Credential Manager. It is never returned,

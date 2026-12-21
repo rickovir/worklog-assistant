@@ -1,4 +1,5 @@
-//! Adding a worklog (exact body, every outcome, never sent twice) and finding worklogs.
+//! Adding and removing a worklog (exact request, every outcome, never sent twice) and
+//! finding worklogs.
 #![expect(clippy::unwrap_used, reason = "tests fail loudly")]
 
 mod common;
@@ -6,7 +7,10 @@ mod common;
 use common::*;
 use serde_json::{Value, json};
 use worklog_http::{HttpError, HttpResponse};
-use worklog_jira::{JiraError, NewWorklog, PostError, find_worklog, own_worklogs, post_worklog};
+use worklog_jira::{
+    JiraError, NewWorklog, Removal, WriteError, find_worklog, own_worklogs, post_worklog,
+    remove_worklog,
+};
 
 const POST_ID: &str = "0123456789abcdef0123456789abcdef";
 
@@ -28,7 +32,7 @@ fn created(body: Value) -> Result<HttpResponse, HttpError> {
 /// and the waits in seconds.
 fn post(
     answers: impl IntoIterator<Item = Result<HttpResponse, HttpError>>,
-) -> (Result<String, PostError>, usize, Vec<u64>) {
+) -> (Result<String, WriteError>, usize, Vec<u64>) {
     let endpoint = scoped();
     let jira = FakeJira::new(&endpoint);
     let writer = FakeWriter::new(&endpoint, answers);
@@ -108,7 +112,7 @@ fn an_unclear_outcome_is_unknown_and_nothing_is_sent_again() {
     ] {
         let label = format!("{answer:?}");
         let (result, posts, waits) = post([answer]);
-        assert_eq!(result, Err(PostError::Unknown { status }), "{label}");
+        assert_eq!(result, Err(WriteError::Unknown { status }), "{label}");
         assert_eq!((posts, waits.len()), (1, 0), "{label}");
     }
 }
@@ -131,7 +135,7 @@ fn a_refusal_says_why_and_that_nothing_was_logged() {
         let (result, posts, _) = post([Ok(status(code, &[]))]);
         assert_eq!(
             result,
-            Err(PostError::NotLogged {
+            Err(WriteError::NotDone {
                 error,
                 status: Some(code)
             })
@@ -142,7 +146,7 @@ fn a_refusal_says_why_and_that_nothing_was_logged() {
         let (result, posts, _) = post([Err(error.clone())]);
         assert_eq!(
             result,
-            Err(PostError::NotLogged {
+            Err(WriteError::NotDone {
                 error: error.into(),
                 status: None
             })
@@ -159,13 +163,13 @@ fn only_a_rate_limit_is_waited_out_and_sent_again() {
 
     // A timeout after the wait is as unclear as any other.
     let (result, posts, _) = post([limited("7"), Err(HttpError::Timeout)]);
-    assert_eq!(result, Err(PostError::Unknown { status: None }));
+    assert_eq!(result, Err(WriteError::Unknown { status: None }));
     assert_eq!(posts, 2);
 
     let (result, posts, waits) = post([limited("3600")]);
     assert!(matches!(
         result,
-        Err(PostError::NotLogged {
+        Err(WriteError::NotDone {
             error: JiraError::RateLimited { .. },
             status: Some(429)
         })
@@ -173,7 +177,7 @@ fn only_a_rate_limit_is_waited_out_and_sent_again() {
     assert_eq!((posts, waits.len()), (1, 0));
 
     let (result, posts, waits) = post([limited("1"), limited("1"), limited("1"), limited("1")]);
-    assert!(matches!(result, Err(PostError::NotLogged { .. })));
+    assert!(matches!(result, Err(WriteError::NotDone { .. })));
     assert_eq!((posts, waits), (4, vec![1, 1, 1]));
 }
 
@@ -192,7 +196,7 @@ fn nothing_is_sent_without_a_sign_in_or_a_ticket_key() {
     assert_eq!(
         results,
         [JiraError::Unauthorized, JiraError::InvalidTicketKey].map(|error| Err(
-            PostError::NotLogged {
+            WriteError::NotDone {
                 error,
                 status: None
             }
@@ -282,6 +286,150 @@ fn not_found_is_never_said_of_an_incomplete_list() {
         .on(&search_worklogs(0), worklogs(&[], 0));
     assert_eq!(find(&jira), Err(JiraError::Unauthorized));
 }
+
+// ----- removing --------------------------------------------------------------------------
+
+fn gone() -> Result<HttpResponse, HttpError> {
+    Ok(HttpResponse::new(204, Vec::new(), String::new()))
+}
+
+/// Removes worklog 10 of DEMO-12 with a token with scopes; returns the result and the
+/// number of `DELETE`s.
+fn remove(
+    jira: &FakeJira,
+    answers: impl IntoIterator<Item = Result<HttpResponse, HttpError>>,
+) -> (Result<Removal, WriteError>, usize) {
+    let writer = FakeWriter::new(&scoped(), answers);
+    let (result, _) = with_api(jira, &scoped(), |api| {
+        remove_worklog(api, &writer, "DEMO-12", "10")
+    });
+    (result, writer.count())
+}
+
+#[test]
+fn a_removal_is_exactly_this_request() {
+    for endpoint in [classic(), scoped()] {
+        let jira = FakeJira::new(&endpoint);
+        let writer = FakeWriter::new(&endpoint, [gone()]);
+        let (result, _) = with_api(&jira, &endpoint, |api| {
+            remove_worklog(api, &writer, "DEMO-12", "10")
+        });
+        assert_eq!(result, Ok(Removal::Removed));
+        assert_eq!(jira.requests(), [MYSELF], "signed in first, nothing else");
+        assert_eq!(
+            *writer.sent.lock().unwrap(),
+            [(
+                "DELETE /rest/api/3/issue/DEMO-12/worklog/10?notifyUsers=false".to_owned(),
+                Value::Null
+            )]
+        );
+    }
+}
+
+/// An empty id would address every worklog of the ticket.
+#[test]
+fn nothing_is_removed_without_a_sign_in_a_ticket_key_and_one_id() {
+    let writer = FakeWriter::new(&scoped(), []);
+    let jira = FakeJira::new(&scoped());
+    let refused = |jira: &FakeJira, key: &str, id: &str| {
+        let (result, _) = with_api(jira, &scoped(), |api| remove_worklog(api, &writer, key, id));
+        match result {
+            Err(WriteError::NotDone {
+                error,
+                status: None,
+            }) => error,
+            other => panic!("{other:?}"),
+        }
+    };
+    for id in ["", " ", "10/..", "10?x=1", "10,11", "%31"] {
+        assert_eq!(refused(&jira, "DEMO-12", id), JiraError::InvalidWorklogId);
+    }
+    assert_eq!(refused(&jira, "DEMO", "10"), JiraError::InvalidTicketKey);
+    assert!(jira.requests().is_empty());
+    jira.set(MYSELF, status(401, &[]));
+    assert_eq!(refused(&jira, "DEMO-12", "10"), JiraError::Unauthorized);
+    assert_eq!(writer.count(), 0);
+}
+
+#[test]
+fn an_unclear_removal_is_unknown_and_is_not_sent_again() {
+    for (answer, status) in [
+        (Err(HttpError::Timeout), None),
+        (Err(HttpError::Connection("reset".to_owned())), None),
+        (Err(HttpError::Redirect), None),
+        (Ok(status(408, &[])), Some(408)),
+        (Ok(status(500, &[])), Some(500)),
+        (Ok(status(503, &[])), Some(503)),
+    ] {
+        let label = format!("{answer:?}");
+        let jira = FakeJira::new(&scoped());
+        assert_eq!(
+            remove(&jira, [answer]),
+            (Err(WriteError::Unknown { status }), 1),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn a_refused_removal_says_why() {
+    for (code, error) in [
+        (400, JiraError::RemovalRejected),
+        (
+            401,
+            JiraError::MissingScope {
+                scope: "write:jira-work",
+            },
+        ),
+        (403, JiraError::RemovalForbidden),
+        (409, JiraError::UnexpectedStatus { status: 409 }),
+    ] {
+        let jira = FakeJira::new(&scoped());
+        let expected = Err(WriteError::NotDone {
+            error,
+            status: Some(code),
+        });
+        assert_eq!(remove(&jira, [Ok(status(code, &[]))]), (expected, 1));
+    }
+    let jira = FakeJira::new(&scoped());
+    let limited = Ok(status(429, &[("Retry-After", "7")]));
+    assert_eq!(remove(&jira, [limited, gone()]), (Ok(Removal::Removed), 2));
+}
+
+/// Jira answers 404 for a removed worklog, a hidden ticket and time tracking that is off.
+#[test]
+fn a_404_counts_as_gone_only_when_the_complete_list_does_not_have_it() {
+    let not_found = || Ok(status(404, &[]));
+    let refused = Err(WriteError::NotDone {
+        error: JiraError::WorklogNotFound,
+        status: Some(404),
+    });
+    let other = worklog("11", None);
+    for (answers, expected) in [
+        (vec![worklogs(&[], 0)], Ok(Removal::AlreadyGone)),
+        (
+            vec![worklogs(std::slice::from_ref(&other), 1)],
+            Ok(Removal::AlreadyGone),
+        ),
+        // Still there.
+        (vec![worklogs(&[worklog("10", None)], 1)], refused.clone()),
+        // Not all of the list, or none of it.
+        (
+            vec![worklogs(std::slice::from_ref(&other), 2)],
+            refused.clone(),
+        ),
+        (vec![status(404, &[])], refused.clone()),
+        (vec![status(500, &[])], refused),
+    ] {
+        let jira = FakeJira::new(&scoped());
+        for answer in answers {
+            jira.on(&search_worklogs(0), answer);
+        }
+        assert_eq!(remove(&jira, [not_found()]), (expected, 1));
+    }
+}
+
+// ----- time you already logged -----------------------------------------------------------
 
 #[test]
 fn own_worklogs_are_those_of_the_account_in_the_range() {

@@ -10,6 +10,11 @@
 //! | `unknown` | Perhaps in Jira. Never sent again until a check shows that it is not there |
 //! | `removed` | Was in Jira and was removed through the app |
 //!
+//! A removal is marked **before** it is sent, too: the worklog goes from `posted` to
+//! `unknown` and keeps Jira's id. So an `unknown` worklog with an id was in Jira and is
+//! perhaps removed, and one without an id was perhaps never added. A check, or Jira's
+//! answer, ends the first in `removed` or `posted` and the second in `posted` or `failed`.
+//!
 //! `pending`, `posted` and `unknown` worklogs are **live**: an entry is in at most one of
 //! them, checked inside the write transaction that saves a worklog.
 
@@ -119,9 +124,11 @@ pub enum JiraWorklogOutcome<'a> {
     Failed,
     /// Nobody knows.
     Unknown,
+    /// It was in Jira and is gone.
+    Removed,
 }
 
-/// A stored worklog, with what is needed to check it. `Debug` shows no work data.
+/// A stored worklog, with what is needed to check or remove it. `Debug` shows no work data.
 #[derive(Clone, PartialEq, Eq)]
 pub struct JiraWorklog {
     /// Row id.
@@ -134,6 +141,8 @@ pub struct JiraWorklog {
     pub issue_key: String,
     /// Where it stands.
     pub state: JiraWorklogState,
+    /// Jira's id, once it was in Jira for certain.
+    pub worklog_id: Option<String>,
     /// When the state was last set.
     pub updated_at: DateTime<Utc>,
 }
@@ -158,8 +167,18 @@ pub struct JiraEntryMark {
     pub issue_key: String,
     /// Its state: pending, posted or unknown.
     pub state: JiraWorklogState,
+    /// It was in Jira, and a removal was not confirmed. The state is unknown then.
+    pub removing: bool,
     /// The entry was reopened or edited since it was sent.
     pub changed: bool,
+    /// The site it went to.
+    pub site: String,
+    /// Local date of its entries.
+    pub local_date: NaiveDate,
+    /// Time sent.
+    pub seconds: i64,
+    /// How many entries it covers, this one included. Some may be gone since.
+    pub entry_count: u32,
 }
 
 impl fmt::Debug for JiraEntryMark {
@@ -191,6 +210,9 @@ pub enum JiraWorklogError {
     /// The worklog does not exist, or its outcome is already known.
     #[error("the outcome of this worklog is already known")]
     AlreadySettled,
+    /// The worklog does not exist, or is not in Jira for certain.
+    #[error("only a worklog that is in Jira can be removed")]
+    NotPosted,
     /// The database failed.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -283,7 +305,8 @@ fn insert(
 fn worklog_in(conn: &Connection, id: JiraWorklogId) -> Result<Option<JiraWorklog>, StoreError> {
     let row = conn
         .query_row(
-            "SELECT site, post_id, issue_key, state, updated_at FROM jira_worklogs WHERE id = ?1",
+            "SELECT site, post_id, issue_key, state, updated_at, worklog_id
+             FROM jira_worklogs WHERE id = ?1",
             [id.0],
             |row| {
                 Ok((
@@ -292,21 +315,25 @@ fn worklog_in(conn: &Connection, id: JiraWorklogId) -> Result<Option<JiraWorklog
                     row.get(2)?,
                     row.get::<_, String>(3)?,
                     from_millis(row.get(4)?)?,
+                    row.get(5)?,
                 ))
             },
         )
         .optional()
         .map_err(map_err)?;
-    row.map(|(site, post_id, issue_key, state, updated_at)| {
-        Ok(JiraWorklog {
-            id,
-            site,
-            post_id,
-            issue_key,
-            state: JiraWorklogState::parse(&state).ok_or_else(|| invalid("state"))?,
-            updated_at,
-        })
-    })
+    row.map(
+        |(site, post_id, issue_key, state, updated_at, worklog_id)| {
+            Ok(JiraWorklog {
+                id,
+                site,
+                post_id,
+                issue_key,
+                state: JiraWorklogState::parse(&state).ok_or_else(|| invalid("state"))?,
+                worklog_id,
+                updated_at,
+            })
+        },
+    )
     .transpose()
 }
 
@@ -343,12 +370,38 @@ impl SqliteStore {
         })?
     }
 
-    /// Records how sending or checking a worklog ended. `http_status` is Jira's answer;
-    /// `None` keeps the one stored.
+    /// Marks a `posted` worklog as about to be removed: it becomes `unknown`, keeps Jira's
+    /// id and stays live. Send the removal only after this has returned, then settle it.
     ///
     /// # Errors
-    /// [`JiraWorklogError::AlreadySettled`] unless it is `pending` or `unknown`, and
-    /// backend failures.
+    /// [`JiraWorklogError::NotPosted`] unless it is `posted`, and backend failures.
+    pub fn start_removing_jira_worklog(
+        &mut self,
+        id: JiraWorklogId,
+        at: DateTime<Utc>,
+    ) -> Result<(), JiraWorklogError> {
+        let options = self.options;
+        let changed = write(&mut self.conn, options, |tx| {
+            tx.execute(
+                "UPDATE jira_worklogs SET state = 'unknown', updated_at = ?2
+                 WHERE id = ?1 AND state = 'posted'",
+                params![id.0, to_millis(at)],
+            )
+            .map_err(map_err)
+        })?;
+        if changed == 0 {
+            return Err(JiraWorklogError::NotPosted);
+        }
+        Ok(())
+    }
+
+    /// Records how sending, removing or checking a worklog ended. `http_status` is Jira's
+    /// answer; `None` keeps the one stored. Jira's id is kept once it is known.
+    ///
+    /// # Errors
+    /// [`JiraWorklogError::AlreadySettled`] unless it is `pending` or `unknown`; also for
+    /// [`JiraWorklogOutcome::Failed`] when it was in Jira, and for
+    /// [`JiraWorklogOutcome::Removed`] when that is not known. And backend failures.
     pub fn settle_jira_worklog(
         &mut self,
         id: JiraWorklogId,
@@ -360,13 +413,16 @@ impl SqliteStore {
             JiraWorklogOutcome::Posted { worklog_id } => ("posted", Some(worklog_id)),
             JiraWorklogOutcome::Failed => ("failed", None),
             JiraWorklogOutcome::Unknown => ("unknown", None),
+            JiraWorklogOutcome::Removed => ("removed", None),
         };
         let options = self.options;
         let changed = write(&mut self.conn, options, |tx| {
             tx.execute(
-                "UPDATE jira_worklogs SET state = ?2, worklog_id = ?3,
+                "UPDATE jira_worklogs SET state = ?2, worklog_id = coalesce(?3, worklog_id),
                      http_status = coalesce(?4, http_status), updated_at = ?5
-                 WHERE id = ?1 AND state IN ('pending', 'unknown')",
+                 WHERE id = ?1 AND state IN ('pending', 'unknown')
+                   AND (?2 <> 'failed' OR worklog_id IS NULL)
+                   AND (?2 <> 'removed' OR worklog_id IS NOT NULL)",
                 params![id.0, state, worklog_id, http_status, to_millis(at)],
             )
             .map_err(map_err)
@@ -417,7 +473,10 @@ impl SqliteStore {
         let mut statement = self
             .conn
             .prepare(
-                "SELECT w.id, w.issue_key, w.state, a.updated_at IS NOT e.entry_updated_at
+                "SELECT w.id, w.issue_key, w.state, a.updated_at IS NOT e.entry_updated_at,
+                        w.worklog_id IS NOT NULL, w.site, w.local_date, w.seconds,
+                        (SELECT count(*) FROM jira_worklog_entries o
+                         WHERE o.jira_worklog_id = w.id)
                  FROM jira_worklog_entries e
                  JOIN jira_worklogs w ON w.id = e.jira_worklog_id
                  LEFT JOIN allocations a ON a.id = e.allocation_id
@@ -433,17 +492,29 @@ impl SqliteStore {
                         row.get(1)?,
                         row.get::<_, String>(2)?,
                         row.get(3)?,
+                        row.get::<_, bool>(4)?,
+                        row.get(5)?,
+                        row.get::<_, String>(6)?,
+                        row.get(7)?,
+                        row.get(8)?,
                     ))
                 })
                 .optional()
                 .map_err(map_err)?;
-            if let Some((id, issue_key, state, changed)) = row {
+            if let Some((id, issue_key, state, changed, in_jira, site, date, seconds, count)) = row
+            {
+                let state = JiraWorklogState::parse(&state).ok_or_else(|| invalid("state"))?;
                 marks.push(JiraEntryMark {
                     entry,
                     worklog: JiraWorklogId(id),
                     issue_key,
-                    state: JiraWorklogState::parse(&state).ok_or_else(|| invalid("state"))?,
+                    state,
+                    removing: in_jira && state == JiraWorklogState::Unknown,
                     changed,
+                    site,
+                    local_date: date.parse().map_err(|_| invalid("local_date"))?,
+                    seconds,
+                    entry_count: count,
                 });
             }
         }

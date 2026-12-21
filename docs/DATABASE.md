@@ -315,7 +315,7 @@ and evidence rows are only read.
 | Table | Kind | Contents |
 |---|---|---|
 | `jira_connections` | Configuration | The one Jira Cloud connection: `site` (`demo.atlassian.net`), `cloud_id` (required for a token with scopes), `auth_kind` (`scoped`, `classic`), `account_id` and `account_name` as Jira reported them, the account's `email`, `credential_name` (`WorklogAssistant/jira/<site>`, unique), never the token (ADR-0012), the ticket query `jql` (1–2000 characters) and `created_at`. The storage layer allows one row. |
-| `jira_worklogs` | Decision + sync metadata | One worklog sent to Jira: `connection_id` (`ON DELETE SET NULL`, so worklogs outlive the connection), `site` (says where it is once the connection is gone), `post_id` (random, unique, also stored in Jira), `issue_key`, `local_date`, `started` (text as sent, with its UTC offset), `seconds`, `comment`, `state` (`pending`, `posted`, `failed`, `unknown`, `removed`), `worklog_id` (Jira's; required when posted), `http_status`, `created_at`, `updated_at`. Indexes on `connection_id` and `local_date`. |
+| `jira_worklogs` | Decision + sync metadata | One worklog sent to Jira: `connection_id` (`ON DELETE SET NULL`, so worklogs outlive the connection), `site` (says where it is once the connection is gone), `post_id` (random, unique, also stored in Jira), `issue_key`, `local_date`, `started` (text as sent, with its UTC offset), `seconds`, `comment`, `state` (`pending`, `posted`, `failed`, `unknown`, `removed`), `worklog_id` (Jira's; required when posted, and kept from then on), `http_status` (Jira's last answer to adding or removing it), `created_at`, `updated_at`. Indexes on `connection_id` and `local_date`. |
 | `jira_worklog_entries` | Decision | The approved entries a worklog covers: `jira_worklog_id` (`ON DELETE CASCADE`), `allocation_id` (no foreign key, as for slices; ids are never reused) and `entry_updated_at`, the entry's `updated_at` when it was sent. Primary key on the pair, `WITHOUT ROWID`; index on `allocation_id`. |
 
 The connection's row and its token change together in one write transaction
@@ -332,8 +332,15 @@ and `unknown` worklogs are live, and the transaction that saves one refuses it w
 - the connection is gone or belongs to another site. Its row id alone is not enough, since
   SQLite gives it again to the next connection.
 
-Only a `pending` or `unknown` worklog changes state, to `posted`, `failed` or `unknown`.
-What is still `pending` when the app starts becomes `unknown`.
+| From | To | When |
+|---|---|---|
+| `pending` | `posted`, `failed`, `unknown` | Jira answered, or did not. What is still `pending` when the app starts becomes `unknown` |
+| `unknown`, no `worklog_id` | `posted`, `failed` | A check found it in Jira, or did not |
+| `posted` | `unknown`, keeps `worklog_id` | Its removal is about to be sent |
+| `unknown` with `worklog_id` | `removed`, `posted`, `unknown` | Jira's answer to the removal, or a check: it is gone, it is still there, or nobody knows |
+
+So `worklog_id` tells the two kinds of `unknown` apart: perhaps never added, or perhaps
+removed. `failed` and `removed` are final and free the entries; their rows stay as history.
 
 ## Invariants
 

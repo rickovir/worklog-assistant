@@ -14,7 +14,9 @@ use std::sync::{Arc, Mutex};
 use common::*;
 use serde_json::json;
 use worklog_http::HttpError;
-use worklog_jira::{NewWorklog, check_access, find_ticket, list_tickets, post_worklog};
+use worklog_jira::{
+    NewWorklog, check_access, find_ticket, list_tickets, post_worklog, remove_worklog,
+};
 
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
@@ -69,6 +71,9 @@ fn secrets_and_contents_never_reach_logs_debug_or_errors() {
                     Ok(status(400, &[])),
                     Ok(status(500, &[])),
                     Err(HttpError::Timeout),
+                    Ok(status(400, &[])),
+                    Ok(status(404, &[])),
+                    Err(HttpError::Timeout),
                 ],
             );
             let new = NewWorklog {
@@ -80,6 +85,10 @@ fn secrets_and_contents_never_reach_logs_debug_or_errors() {
             };
             for _ in 0..3 {
                 let err = post_worklog(api, &writer, &new).unwrap_err();
+                diagnostics.push_str(&format!("{err:?} "));
+            }
+            for _ in 0..3 {
+                let err = remove_worklog(api, &writer, "DEMO-12", "987654").unwrap_err();
                 diagnostics.push_str(&format!("{err:?} "));
             }
             diagnostics.push_str(&format!("{new:?} {api:?}"));
@@ -106,26 +115,38 @@ fn secrets_and_contents_never_reach_logs_debug_or_errors() {
         "SECRET_RESPONSE_TEXT",
         "SECRET_COMMENT",
         "SECRET_POST_ID",
+        "987654",
+        "DEMO-",
+        "atlassian",
     ] {
         assert!(!logs.contains(hidden), "logs contain {hidden:?}: {logs}");
         assert!(!diagnostics.contains(hidden), "{hidden:?}: {diagnostics}");
     }
 }
 
-/// The one write is the worklog: a single `POST`, in `worklogs.rs`, to a worklog address.
-/// Removing one (Stage 13.7) must change this test deliberately.
+/// The only writes are a single `POST` that adds a worklog and a single `DELETE` that
+/// removes one by its id, both in `worklogs.rs`. Anything else must change this test
+/// deliberately.
 #[test]
 fn the_crate_writes_worklogs_and_nothing_else() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     for entry in std::fs::read_dir(src).unwrap() {
         let path = entry.unwrap().path();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(!text.contains(".delete("), "{}", path.display());
         if path.file_name().is_some_and(|name| name == "worklogs.rs") {
             assert_eq!(text.matches(".post_json(").count(), 1);
             assert!(text.contains("\"/rest/api/3/issue/{}/worklog?notifyUsers=false\""));
+            assert_eq!(text.matches(".delete(").count(), 1);
+            assert!(text.contains(
+                "\"/rest/api/3/issue/{issue_key}/worklog/{worklog_id}?notifyUsers=false\""
+            ));
         } else {
-            for forbidden in ["dyn WriteClient", "post_json", "UreqWriteClient"] {
+            for forbidden in [
+                "dyn WriteClient",
+                "post_json",
+                ".delete(",
+                "UreqWriteClient",
+            ] {
                 assert!(!text.contains(forbidden), "{}", path.display());
             }
         }

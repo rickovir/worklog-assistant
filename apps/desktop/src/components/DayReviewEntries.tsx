@@ -36,12 +36,13 @@ import {
   type WorklogMark,
 } from "../api";
 import { CATEGORY_LABEL } from "../lib/categories";
-import { formatDuration, formatTime } from "../lib/format";
+import { formatDuration, formatLongDate, formatTime } from "../lib/format";
 import { changeLabel, type Names } from "../lib/reviewLabels";
 import {
   Badge,
   Button,
   Checkbox,
+  ConfirmDialog,
   Dialog,
   Drawer,
   EmptyState,
@@ -58,6 +59,7 @@ import {
 } from "../ui";
 import { sentence } from "./LogToJiraPosting";
 import { ReviewSection } from "./ReviewSection";
+import { plural } from "./sources/SourceParts";
 
 const MAX_NOTE = 2000;
 const CATEGORIES = Object.keys(CATEGORY_LABEL) as ActivityCategory[];
@@ -575,47 +577,191 @@ function ApproveWarning({
 
 // ----- one entry ----------------------------------------------------------------------
 
-/** Where an entry is logged in Jira, with the check for one that was not confirmed. */
-function LoggedMark({ mark, onChecked }: { mark: WorklogMark; onChecked: () => Promise<void> }) {
+/** What the last check or removal of a worklog said, until its entry is logged anew. */
+interface MarkNote {
+  worklogId: number;
+  text: string;
+  refused: boolean;
+}
+
+/**
+ * Where an entry is logged in Jira, with the way to remove that worklog and the check for one
+ * that was not confirmed. Without a mark it only shows what a removal left to say.
+ */
+function LoggedMark({
+  mark,
+  others,
+  reload,
+  onSettled,
+}: {
+  mark: WorklogMark | undefined;
+  others: Allocation[];
+  reload: () => Promise<void>;
+  /** The buttons used are gone, so focus needs another place. */
+  onSettled: () => void;
+}) {
   const toast = useToast();
   const [checking, setChecking] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [asking, setAsking] = useState<WorklogMark | null>(null);
+  const [note, setNote] = useState<MarkNote | null>(null);
+  const settled = useRef(false);
 
-  async function check() {
+  async function check({ worklogId, ticketKey }: WorklogMark) {
     setChecking(true);
-    setProblem(null);
+    setNote(null);
     try {
-      const { state, message } = await api.checkWorklog(mark.worklogId);
-      if (state === "unknown") setProblem(message);
-      else toast.success(state === "posted" ? `The worklog is on ${mark.ticketKey}` : "The worklog is not in Jira; you can log it again");
-      await onChecked();
+      const { state, message } = await api.checkWorklog(worklogId);
+      if (message && state !== "failed") setNote({ worklogId, text: message, refused: false });
+      if (state === "posted") toast.success(`The worklog is on ${ticketKey}`);
+      if (state === "failed") toast.success("The worklog is not in Jira; you can log it again");
+      if (state === "removed") toast.success(`The worklog is gone from ${ticketKey}; you can log it again`);
+      await reload();
+      if (state !== "unknown") onSettled();
     } catch (e) {
-      setProblem(errorMessage(e));
+      setNote({ worklogId, text: errorMessage(e), refused: true });
     } finally {
       setChecking(false);
     }
   }
 
+  async function remove({ worklogId, ticketKey }: WorklogMark) {
+    setNote(null);
+    try {
+      const { state, message } = await api.removeWorklog(worklogId);
+      if (message) setNote({ worklogId, text: message, refused: false });
+      if (state === "removed" && !message) toast.success(`Worklog removed from ${ticketKey}; you can log it again`);
+      settled.current = true;
+    } catch (e) {
+      setNote({ worklogId, text: errorMessage(e), refused: true });
+    }
+  }
+
+  // After the dialog has closed, as the mark and its button may go with the reload.
+  async function closed() {
+    setAsking(null);
+    if (!settled.current) return;
+    settled.current = false;
+    await reload();
+    onSettled();
+  }
+
+  const shown = note && (!mark || mark.worklogId === note.worklogId) ? note : null;
+  if (!mark && !shown && !asking) return null;
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted" data-logged-to={mark.ticketKey}>
-      <Badge tone={mark.confirmed ? "info" : "warn"} icon={<Ticket size={11} />}>
-        {mark.confirmed ? `Logged to ${mark.ticketKey}` : `Perhaps logged to ${mark.ticketKey}`}
-      </Badge>
-      {mark.changed && <span className="text-warn">Changed since it was logged to Jira</span>}
-      {!mark.confirmed && (
+    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted" data-logged-to={mark?.ticketKey}>
+      {mark && (
         <>
-          <span>Jira did not confirm it.</span>
-          <Button size="sm" variant="ghost" icon={<Search size={14} />} loading={checking} disabled={checking} onClick={() => void check()}>
-            Check in Jira
-          </Button>
+          <Badge tone={mark.confirmed ? "info" : "warn"} icon={<Ticket size={11} />}>
+            {mark.confirmed
+              ? `Logged to ${mark.ticketKey}`
+              : mark.removing
+                ? `Perhaps removed from ${mark.ticketKey}`
+                : `Perhaps logged to ${mark.ticketKey}`}
+          </Badge>
+          {mark.changed && <span className="text-warn">Changed since it was logged to Jira</span>}
+          {mark.confirmed ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Trash2 size={14} />}
+              aria-label={`Remove from Jira… (worklog on ${mark.ticketKey})`}
+              onClick={() => setAsking(mark)}
+            >
+              Remove from Jira…
+            </Button>
+          ) : (
+            <>
+              {!shown && <span>{mark.removing ? "Jira did not confirm the removal." : "Jira did not confirm it."}</span>}
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Search size={14} />}
+                loading={checking}
+                disabled={checking}
+                onClick={() => void check(mark)}
+              >
+                Check in Jira
+              </Button>
+            </>
+          )}
         </>
       )}
-      {problem && (
-        <span role="status" className="basis-full">
-          {sentence(problem)}
+      {shown && (
+        <span role={shown.refused ? "alert" : "status"} className={cx("basis-full", shown.refused && "text-danger-text")}>
+          {shown.refused && mark?.confirmed && "Not removed. "}
+          {sentence(shown.text)}
         </span>
       )}
+      {asking && <ConfirmRemoval mark={asking} others={others} onConfirm={() => remove(asking)} onClose={() => void closed()} />}
     </div>
+  );
+}
+
+function ConfirmRemoval({
+  mark,
+  others,
+  onConfirm,
+  onClose,
+}: {
+  mark: WorklogMark;
+  others: Allocation[];
+  onConfirm: () => Promise<void>;
+  onClose: () => void;
+}) {
+  // Split or deleted since the worklog was posted.
+  const missing = Math.max(0, mark.entryCount - 1 - others.length);
+  const facts = [
+    ["Ticket", mark.ticketKey],
+    ["Date", formatLongDate(mark.date)],
+    ["Time", formatDuration(mark.seconds * 1000)],
+    ["Jira site", mark.site],
+  ];
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title="Remove this worklog from Jira?"
+      confirmLabel="Remove worklog"
+      danger
+      onConfirm={onConfirm}
+    >
+      <div className="space-y-3" data-confirm-removal>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+          {facts.map(([label, value]) => (
+            <div key={label} className="contents">
+              <dt>{label}</dt>
+              <dd className="min-w-0 font-semibold break-words text-fg tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        {others.length > 0 && (
+          <div>
+            <p>
+              This worklog also holds {plural(others.length, "other entry", "other entries")}, so{" "}
+              {others.length === 1 ? "its" : "their"} time is removed from Jira too:
+            </p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm">
+              {others.map((a) => (
+                <li key={a.id} className="break-words">
+                  <span className="tabular-nums">{span(a)}</span>
+                  {a.note ? `: ${a.note}` : a.category ? `: ${CATEGORY_LABEL[a.category]}` : ""}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {missing > 0 && (
+          <p>
+            It also holds the time of {plural(missing, "entry", "entries")} you split, merged or deleted since.
+          </p>
+        )}
+        <p>
+          <strong className="text-fg">This cannot be undone.</strong> The worklog goes with its comment and any change made
+          to it in Jira. Jira emails nobody and adjusts the remaining estimate itself.
+        </p>
+        <p>Your entries stay as they are, and you can log them again.</p>
+      </div>
+    </ConfirmDialog>
   );
 }
 
@@ -630,6 +776,7 @@ function EntryRow({
   onSelect,
   onHistory,
   mark,
+  others,
   onChecked,
 }: {
   view: AllocationView;
@@ -642,9 +789,12 @@ function EntryRow({
   onSelect: (on: boolean) => void;
   onHistory: () => void;
   mark: WorklogMark | undefined;
+  /** The other entries of its worklog. */
+  others: Allocation[];
   onChecked: () => Promise<void>;
 }) {
   const a = view.allocation;
+  const item = useRef<HTMLLIElement>(null);
   const [editor, setEditor] = useState<"edit" | "split" | null>(null);
   const [confirming, setConfirming] = useState(false);
   const draft = a.status === "draft";
@@ -693,8 +843,10 @@ function EntryRow({
 
   return (
     <li
+      ref={item}
+      tabIndex={-1}
       className={cx(
-        "rounded-lg border bg-surface px-4 py-3",
+        "rounded-lg border bg-surface px-4 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
         selected ? "border-accent" : view.changes.length > 0 ? "border-warn/40" : "border-subtle",
         a.status === "rejected" && "opacity-60",
       )}
@@ -736,7 +888,7 @@ function EntryRow({
             {a.origin === "manual" && <span className="text-xs text-muted">chosen by you</span>}
           </div>
           {a.note && <p className="mt-1.5 text-sm whitespace-pre-wrap text-muted">{a.note}</p>}
-          {mark && <LoggedMark mark={mark} onChecked={onChecked} />}
+          <LoggedMark mark={mark} others={others} reload={onChecked} onSettled={() => item.current?.focus()} />
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {draft && (
@@ -1096,6 +1248,11 @@ export function DayReviewEntries({
     else next.delete(id);
     setSelected(next);
   };
+  const othersOf = (id: number) => {
+    const worklogId = marks.find((m) => m.entryId === id)?.worklogId;
+    const ids = marks.filter((m) => m.worklogId === worklogId && m.entryId !== id).map((m) => m.entryId);
+    return all.map((v) => v.allocation).filter((a) => ids.includes(a.id));
+  };
   const row = (v: AllocationView) => (
     <EntryRow
       key={v.allocation.id}
@@ -1109,6 +1266,7 @@ export function DayReviewEntries({
       onSelect={(on) => select(v.allocation.id, on)}
       onHistory={() => setHistory(v.allocation.id)}
       mark={marks.find((m) => m.entryId === v.allocation.id)}
+      others={othersOf(v.allocation.id)}
       onChecked={loadMarks}
     />
   );
