@@ -1,7 +1,7 @@
 # ADR-0021: A read-only MCP server for Claude
 
-- Status: Accepted. Stages 11.1 to 11.3 implemented (the server and its four tools); the
-  prompt, the schema resource (11.4) and the user documentation (11.5) are open. Paused after
+- Status: Accepted. Stages 11.1 to 11.4 implemented (the server, its four tools, the prompt
+  and the schema resource); the user documentation (11.5) is open. Paused after
   11.2 on 2026-12-19 for Stage 13 (ADR-0022, Jira worklogs inside the app) and resumed after
   it on 2026-12-21
 - Date: 2026-12-17

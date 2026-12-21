@@ -7,13 +7,15 @@
 //!   document by `worklog_exporter::document_from_store`, as the desktop export does.
 //! - [`query`]: pure functions from that document to the tool responses in [`views`],
 //!   with privacy stripping, review states, grouping, warnings and size limits.
-//! - [`server`]: the MCP server with its four tools, the only module that uses the MCP SDK
-//!   (`rmcp`).
+//! - [`prompts`]: the text of the prompt `draft_worklogs`.
+//! - [`server`]: the MCP server with its four tools, the prompt and the schema document as a
+//!   resource, the only module that uses the MCP SDK (`rmcp`).
 //!
 //! Nothing here writes to the database or starts tracking.
 #![forbid(unsafe_code)]
 
 pub mod config;
+pub mod prompts;
 pub mod query;
 pub mod server;
 pub mod source;

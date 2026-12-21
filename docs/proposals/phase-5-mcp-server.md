@@ -11,7 +11,9 @@
   reverses the "no Jira writes" and "no AI inside the app" of §11 for the app itself) and
   **resumed on 2026-12-21, after Stage 13**. Stage 11.3 implemented: `rmcp` 3.16, the four
   tools (`server.rs`) and the `worklog-mcp` program, tested with temporary databases only,
-  not yet with Claude Desktop or Claude Code. 11.4 and 11.5 are open.
+  not yet with Claude Desktop or Claude Code. Stage 11.4 implemented: the prompt
+  `draft_worklogs` (`prompts.rs`) and the schema document as a resource, tested the same
+  way. 11.5 is open.
 - Date: 2026-12-16
 - Scope: a separate, read-only **MCP server** that lets Claude Desktop and Claude Code
   read your recorded work and your approved entries, so Claude can help you draft
@@ -258,6 +260,23 @@ and our tests):
   `invalid_params`. To keep §4, `server.rs` takes the raw arguments and parses them itself.
 - **Logs:** `rmcp` logs rejected arguments at `warn` and whole responses at `trace`. The
   program therefore logs only its own events and ignores `RUST_LOG`.
+
+**Verified in step 11.4** (2026-12-21; the source of `rmcp` 3.16.0 and our tests):
+
+- **Prompt arguments:** for prompts, unlike for tools, `Parameters<T>` does answer a missing
+  or mistyped argument with `invalid_params`. `server.rs` still takes the raw arguments, so
+  that messages match the tools' and a rejected call is logged.
+- **Argument order:** the arguments `#[prompt]` derives from a schema come out sorted by name
+  (`endDate` before `startDate`). They are written out by hand, start first, for clients that
+  fill them by position.
+- **Capabilities:** `#[tool_handler]` and `#[prompt_handler]` on one `impl` generate a
+  `get_info` with tools and prompts, but never resources, so `get_info` is written by hand.
+  No subscriptions and no list-changed notifications are offered.
+- **Resources:** `list_resources` and `read_resource` are plain `ServerHandler` methods; with
+  the capability on, `resources/templates/list` answers an empty list by itself.
+- **Unknown resource:** `ErrorData::resource_not_found` is code -32002. For a client on
+  revision 2026-07-28 the SDK turns it into `invalid_params` (-32602), as that revision asks.
+- **Features:** none added; `macros` and `server` cover prompts and resources.
 
 **Not verified** (left for step 11.5): the current Claude Desktop config and
 `claude mcp add` syntax in §3.

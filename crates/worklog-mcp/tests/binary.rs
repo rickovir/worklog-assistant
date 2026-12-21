@@ -21,7 +21,8 @@ use tempfile::TempDir;
 
 use common::{NOTE_SENTINELS, TITLE_SENTINELS, assert_never_leaks, contains_any, seeded_db};
 use rpc::{
-    PROTOCOL, TOOLS, call, initialize, initialized, invalid_params, request, structured, tool_error,
+    PROTOCOL, SCHEMA_FILE, SCHEMA_URI, TOOLS, call, draft_worklogs, initialize, initialized,
+    invalid_params, prompt_text, request, structured, tool_error,
 };
 
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -187,6 +188,48 @@ fn it_serves_over_stdio_until_stdin_closes_and_logs_no_data() {
     ] {
         assert!(!stderr.contains(secret), "{secret} logged: {stderr}");
     }
+}
+
+#[test]
+fn it_serves_the_prompt_and_the_schema_without_a_database_and_logs_no_arguments() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = Server::ready(&dir.path().join("worklog.db"), &[]);
+    let prompts = server.request("prompts/list", &json!({}));
+    assert_eq!(prompts["result"]["prompts"][0]["name"], "draft_worklogs");
+    let range = json!({ "startDate": "2026-12-07", "endDate": "2026-12-11" });
+    let text = prompt_text(&server.request("prompts/get", &draft_worklogs(&range)));
+    assert!(text.contains("2026-12-07 to 2026-12-11"), "{text}");
+    let bad = json!({ "startDate": "SENTINEL-ARGUMENT", "endDate": "2026-12-11" });
+    invalid_params(&server.request("prompts/get", &draft_worklogs(&bad)));
+
+    let resources = server.request("resources/list", &json!({}));
+    assert_eq!(resources["result"]["resources"][0]["uri"], SCHEMA_URI);
+    let read = server.request("resources/read", &json!({ "uri": SCHEMA_URI }));
+    assert_eq!(
+        read["result"]["contents"][0]["text"],
+        std::fs::read_to_string(SCHEMA_FILE).unwrap()
+    );
+    let unknown = server.request(
+        "resources/read",
+        &json!({ "uri": "worklog://SENTINEL-URI" }),
+    );
+    assert_eq!(unknown["error"]["code"], -32002, "{unknown}");
+
+    let (status, rest, stderr) = server.close();
+    assert!(status.success(), "{status}: {stderr}");
+    assert_eq!(rest, Vec::<String>::new());
+    for logged in [
+        "draft_worklogs",
+        "invalid_params",
+        "activity-export-v1",
+        "resource_not_found",
+    ] {
+        assert!(stderr.contains(logged), "{logged} not logged: {stderr}");
+    }
+    for secret in ["SENTINEL", "2026-12-07", "2026-12-11", "worklog.db"] {
+        assert!(!stderr.contains(secret), "{secret} logged: {stderr}");
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }
 
 #[test]

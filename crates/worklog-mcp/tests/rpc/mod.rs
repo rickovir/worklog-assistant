@@ -11,6 +11,13 @@ pub const PROTOCOL: &str = "2025-11-25";
 /// Every tool, in the order `tools/list` returns them.
 pub const TOOLS: [&str; 4] = ["get_day", "get_entries", "get_status", "list_days"];
 
+/// The only resource, and the file it serves.
+pub const SCHEMA_URI: &str = "worklog://schema/activity-export-v1";
+pub const SCHEMA_FILE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../docs/schema/activity-export-v1.md"
+);
+
 pub fn initialize(protocol: &str) -> Value {
     json!({
         "protocolVersion": protocol,
@@ -29,6 +36,22 @@ pub fn initialized() -> Value {
 
 pub fn call(tool: &str, arguments: &Value) -> Value {
     json!({ "name": tool, "arguments": arguments })
+}
+
+pub fn draft_worklogs(arguments: &Value) -> Value {
+    json!({ "name": "draft_worklogs", "arguments": arguments })
+}
+
+/// The text of a prompt with one user message.
+pub fn prompt_text(response: &Value) -> String {
+    let messages = response["result"]["messages"].as_array().expect("messages");
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0]["role"], "user");
+    assert_eq!(messages[0]["content"]["type"], "text");
+    messages[0]["content"]["text"]
+        .as_str()
+        .expect("text")
+        .to_owned()
 }
 
 /// The structured content of a successful call, after checking that the text is the same
