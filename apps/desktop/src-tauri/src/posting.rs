@@ -1,6 +1,7 @@
-//! Posting the reviewed worklogs to Jira, and checking one whose outcome is unknown
-//! (ADR-0022, "Never posting twice"). The only part of the app that changes anything in
-//! Jira, and it adds worklogs only.
+//! Posting the reviewed worklogs to Jira, removing one again, and checking one whose outcome
+//! is unknown (ADR-0022, "Never posting twice" and "Removing a posted worklog"). The only
+//! part of the app that changes anything in Jira: it adds worklogs, and removes those it
+//! added.
 //!
 //! Each worklog is saved as `pending`, sent once, and settled:
 //!
@@ -12,6 +13,9 @@
 //!   [`check_worklog`] looks for its post id in Jira.
 //! - The first answer that the rest would share (sign-in, rate limit, no connection) and
 //!   the first unclear one end the batch.
+//! - A removal names the app's own row, never a ticket or an id of Jira. The row is
+//!   `unknown` from before the request until its outcome is clear, so its entries stay
+//!   locked.
 //!
 //! No database connection is open during a request. Logs hold counts and durations only.
 
@@ -27,12 +31,12 @@ use tauri::State;
 use tauri::ipc::Channel;
 use worklog_correlation::AllocationId;
 use worklog_jira::{
-    JiraApi, JiraError, NewWorklog, PostError, check_account, find_worklog, own_worklogs,
-    post_worklog,
+    JiraApi, JiraError, NewWorklog, Removal, WriteError, check_account, find_worklog, has_worklog,
+    own_worklogs, post_worklog, remove_worklog as remove_in_jira,
 };
 use worklog_storage::{
-    JiraConnection, JiraWorklogError, JiraWorklogId, JiraWorklogOutcome, JiraWorklogState,
-    NewJiraWorklog, SavedJiraWorklog,
+    JiraConnection, JiraWorklog, JiraWorklogError, JiraWorklogId, JiraWorklogOutcome,
+    JiraWorklogState, NewJiraWorklog, SavedJiraWorklog,
 };
 
 use crate::commands::{blocking, open};
@@ -48,6 +52,13 @@ const SETTLE_TIME: TimeDelta = TimeDelta::minutes(1);
 const NOT_CONFIRMED: &str = "Jira did not confirm this worklog, so it may or may not be \
                              there. Use Check in Jira before logging this time again.";
 
+const REMOVAL_NOT_CONFIRMED: &str = "Jira did not confirm the removal, so the worklog may or \
+                                     may not still be there. Use Check in Jira before \
+                                     logging this time again.";
+
+const NOT_SAVED: &str = "The app could not save what Jira answered. Use Check in Jira before \
+                         logging this time again.";
+
 /// What became of one worklog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,6 +71,8 @@ pub enum ResultState {
     Unknown,
     /// It was never sent.
     NotSent,
+    /// It was in Jira and is gone.
+    Removed,
 }
 
 /// The result of one row.
@@ -75,7 +88,7 @@ pub struct PostedRow {
     worklog_id: Option<i64>,
 }
 
-/// The result of checking a worklog.
+/// The result of checking or removing a worklog.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckedWorklog {
@@ -92,8 +105,15 @@ pub struct WorklogMark {
     ticket_key: String,
     /// `false` while its outcome is unknown.
     confirmed: bool,
+    /// It was in Jira, and its removal was not confirmed.
+    removing: bool,
     /// The entry was reopened or changed since.
     changed: bool,
+    site: String,
+    date: NaiveDate,
+    seconds: i64,
+    /// Entries in this worklog, also those that are gone since.
+    entry_count: u32,
 }
 
 /// Time you already have on a row's ticket on that day.
@@ -205,14 +225,14 @@ fn post_row(
             None,
             false,
         ),
-        Err(PostError::NotLogged { error, status }) => (
+        Err(WriteError::NotDone { error, status }) => (
             JiraWorklogOutcome::Failed,
             *status,
             ResultState::Failed,
             Some(error.to_string()),
             is_shared(error),
         ),
-        Err(PostError::Unknown { status }) => (
+        Err(WriteError::Unknown { status }) => (
             JiraWorklogOutcome::Unknown,
             *status,
             ResultState::Unknown,
@@ -233,11 +253,7 @@ fn post_row(
             tracing::error!(error = %err, "could not save the outcome of a worklog");
             Sent {
                 state: ResultState::Unknown,
-                message: Some(
-                    "The app could not save what Jira answered. Use Check in Jira before \
-                     logging this time again."
-                        .to_owned(),
-                ),
+                message: Some(NOT_SAVED.to_owned()),
                 ends_batch: true,
                 ..sent
             }
@@ -301,7 +317,137 @@ fn post(
     Ok(results)
 }
 
-// ----- checking ------------------------------------------------------------------------------
+// ----- checking and removing -----------------------------------------------------------------
+
+fn checked(state: ResultState, message: Option<&str>) -> CheckedWorklog {
+    CheckedWorklog {
+        state,
+        message: message.map(str::to_owned),
+    }
+}
+
+fn stored(db: &Path, id: JiraWorklogId) -> Result<JiraWorklog, CommandError> {
+    open(db)?
+        .jira_worklog(id)?
+        .ok_or_else(|| CommandError::InvalidInput("This worklog does not exist.".to_owned()))
+}
+
+/// Refuses a worklog of another site. A connection id would not do: SQLite gives the id of
+/// a removed connection to the next one.
+fn same_site(worklog: &JiraWorklog, connection: &JiraConnection) -> Result<(), CommandError> {
+    if connection.site == worklog.site {
+        return Ok(());
+    }
+    Err(CommandError::InvalidInput(format!(
+        "This worklog was sent to {}, which is not the connected Jira site.",
+        worklog.site
+    )))
+}
+
+/// Removes one posted worklog from Jira, which frees its entries. An error means that
+/// nothing was removed; `Unknown` that nobody knows.
+fn remove(
+    db: &Path,
+    outside: &Outside<'_>,
+    drafting: &Drafting,
+    id: JiraWorklogId,
+) -> Result<CheckedWorklog, CommandError> {
+    let _posting = drafting.start_posting()?;
+    let started = Instant::now();
+    let worklog = stored(db, id)?;
+    let worklog_id = match (worklog.state, &worklog.worklog_id) {
+        (JiraWorklogState::Posted, Some(worklog_id)) => worklog_id,
+        _ => return Err(JiraWorklogError::NotPosted.into()),
+    };
+    let result = with_client(db, outside, |api, connection| {
+        same_site(&worklog, connection)?;
+        check_account(api).map_err(jira_error)?;
+        // From here on it is unknown, also when the app dies while it waits.
+        open(db)?.start_removing_jira_worklog(id, Utc::now())?;
+        Ok(remove_in_jira(
+            api,
+            outside.writer,
+            &worklog.issue_key,
+            worklog_id,
+        ))
+    })?;
+    let (outcome, status) = match &result {
+        Ok(Removal::Removed) => (JiraWorklogOutcome::Removed, Some(204)),
+        Ok(Removal::AlreadyGone) => (JiraWorklogOutcome::Removed, Some(404)),
+        Err(WriteError::NotDone { status, .. }) => {
+            (JiraWorklogOutcome::Posted { worklog_id }, *status)
+        }
+        Err(WriteError::Unknown { status }) => (JiraWorklogOutcome::Unknown, *status),
+    };
+    tracing::info!(
+        duration_ms = started.elapsed().as_millis(),
+        removed = result.is_ok(),
+        unknown = matches!(result, Err(WriteError::Unknown { .. })),
+        "asked Jira to remove a worklog"
+    );
+    if let Err(err) = settle(db, id, outcome, status) {
+        // Still unknown in the database, so it stays locked until a check.
+        tracing::error!(error = %err, "could not save the outcome of a removal");
+        return Ok(checked(ResultState::Unknown, Some(NOT_SAVED)));
+    }
+    match result {
+        Ok(Removal::Removed) => Ok(checked(ResultState::Removed, None)),
+        Ok(Removal::AlreadyGone) => Ok(CheckedWorklog {
+            state: ResultState::Removed,
+            message: Some(already_gone(&worklog.issue_key)),
+        }),
+        Err(WriteError::NotDone { error, .. }) => Err(jira_error(error)),
+        Err(WriteError::Unknown { .. }) => {
+            Ok(checked(ResultState::Unknown, Some(REMOVAL_NOT_CONFIRMED)))
+        }
+    }
+}
+
+fn already_gone(issue_key: &str) -> String {
+    format!(
+        "The worklog was no longer on {issue_key}. If someone moved it to another ticket, it is \
+         still in Jira there; look before you log this time again."
+    )
+}
+
+/// Looks in Jira whether a worklog is gone whose removal was not confirmed. Still there
+/// means posted again, but only [`SETTLE_TIME`] after the removal was sent.
+fn check_removal(
+    db: &Path,
+    outside: &Outside<'_>,
+    worklog: &JiraWorklog,
+    worklog_id: &str,
+    now: DateTime<Utc>,
+) -> Result<CheckedWorklog, CommandError> {
+    let there = with_client(db, outside, |api, connection| {
+        same_site(worklog, connection)?;
+        has_worklog(api, &worklog.issue_key, worklog_id).map_err(jira_error)
+    })?;
+    tracing::info!(there, "checked a removal");
+    if !there {
+        settle(db, worklog.id, JiraWorklogOutcome::Removed, None)?;
+        return Ok(checked(ResultState::Removed, None));
+    }
+    if now - worklog.updated_at < SETTLE_TIME {
+        return Ok(checked(
+            ResultState::Unknown,
+            Some(
+                "It is still in Jira, but Jira may still be removing it. Check again in a \
+                 minute.",
+            ),
+        ));
+    }
+    settle(
+        db,
+        worklog.id,
+        JiraWorklogOutcome::Posted { worklog_id },
+        None,
+    )?;
+    Ok(checked(
+        ResultState::Posted,
+        Some("It is still in Jira. You can remove it again."),
+    ))
+}
 
 /// Looks in Jira for a worklog whose outcome is unknown. Not found frees its entries, but
 /// only [`SETTLE_TIME`] after it was sent.
@@ -313,27 +459,18 @@ fn check(
     now: DateTime<Utc>,
 ) -> Result<CheckedWorklog, CommandError> {
     let _posting = drafting.start_posting()?;
-    let worklog = open(db)?
-        .jira_worklog(id)?
-        .ok_or_else(|| CommandError::InvalidInput("This worklog does not exist.".to_owned()))?;
-    let checked = |state, message: Option<&str>| CheckedWorklog {
-        state,
-        message: message.map(str::to_owned),
-    };
+    let worklog = stored(db, id)?;
     match worklog.state {
         JiraWorklogState::Pending | JiraWorklogState::Unknown => {}
         JiraWorklogState::Posted => return Ok(checked(ResultState::Posted, None)),
-        JiraWorklogState::Failed | JiraWorklogState::Removed => {
-            return Ok(checked(ResultState::Failed, None));
-        }
+        JiraWorklogState::Failed => return Ok(checked(ResultState::Failed, None)),
+        JiraWorklogState::Removed => return Ok(checked(ResultState::Removed, None)),
+    }
+    if let Some(worklog_id) = &worklog.worklog_id {
+        return check_removal(db, outside, &worklog, worklog_id, now);
     }
     let found = with_client(db, outside, |api, connection| {
-        if connection.site != worklog.site {
-            return Err(CommandError::InvalidInput(format!(
-                "This worklog was sent to {}, which is not the connected Jira site.",
-                worklog.site
-            )));
-        }
+        same_site(&worklog, connection)?;
         find_worklog(api, &worklog.issue_key, &worklog.post_id).map_err(jira_error)
     })?;
     tracing::info!(found = found.is_some(), "checked a worklog");
@@ -424,7 +561,12 @@ fn marks(db: &Path, entry_ids: &[i64]) -> Result<Vec<WorklogMark>, CommandError>
             worklog_id: mark.worklog.0,
             ticket_key: mark.issue_key,
             confirmed: mark.state == JiraWorklogState::Posted,
+            removing: mark.removing,
             changed: mark.changed,
+            site: mark.site,
+            date: mark.local_date,
+            seconds: mark.seconds,
+            entry_count: mark.entry_count,
         })
         .collect())
 }
@@ -490,6 +632,20 @@ pub async fn check_worklog(
     blocking(move || {
         let id = JiraWorklogId(worklog_id);
         with_outside(|outside| check(&db, outside, &drafting, id, Utc::now()))
+    })
+    .await
+}
+
+/// Removes one worklog the app posted from Jira, after you confirmed it. It is named by the
+/// app's own row, so nothing else can be removed.
+#[tauri::command]
+pub async fn remove_worklog(
+    state: State<'_, AppState>,
+    worklog_id: i64,
+) -> Result<CheckedWorklog, CommandError> {
+    let (db, drafting) = (state.db_path.clone(), Arc::clone(&state.drafting));
+    blocking(move || {
+        with_outside(|outside| remove(&db, outside, &drafting, JiraWorklogId(worklog_id)))
     })
     .await
 }

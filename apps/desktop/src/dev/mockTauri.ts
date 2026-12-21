@@ -28,7 +28,7 @@ import type {
   TrackingSession,
   WindowContextDay,
 } from "../api";
-import { draftCase, handleDrafting } from "./mockDrafting";
+import { draftCase, handleDrafting, reviewed } from "./mockDrafting";
 
 type Args = Record<string, unknown> | undefined;
 
@@ -326,6 +326,7 @@ function allocation(date: string, id: number, from: string, to: string, extra: P
 }
 
 function dayReview(date: string): DayReview {
+  reviewed.date = date;
   const empty = date < "2026-12-01";
   const suggestions = empty
     ? []
@@ -647,6 +648,7 @@ function handle(cmd: string, args: Args): unknown {
     case "post_worklogs":
     case "stop_posting":
     case "check_worklog":
+    case "remove_worklog":
     case "get_worklog_marks":
       return handleDrafting(cmd, args!, () => jiraTickets(draftCase === "many" ? "many" : jira.connection!.query));
     case "get_privacy_settings":

@@ -64,8 +64,14 @@ already logged on those tickets and days, and asks once more. The app then posts
 worklog at a time and shows the result of each. Jira emails nobody about them. A token with
 scopes needs `write:jira-work` for this. An entry is logged only once: a logged one is left
 out of later drafts. When Jira does not confirm a worklog, the app never sends it again by
-itself; **Check in Jira** looks for it, in the result or later on the Review page. The app
-cannot remove or change a posted worklog yet; do that in Jira.
+itself; **Check in Jira** looks for it, in the result or later on the Review page.
+
+**Remove from Jira…**, on a logged entry of the Review page, removes a worklog the app
+posted, one at a time. It asks first and names the ticket, date, time and site, and the other
+entries in the same worklog. This cannot be undone in Jira, but the entries can be logged
+again. When Jira does not confirm the removal, the entries stay locked until **Check in
+Jira** shows whether the worklog is gone. The app cannot change a posted worklog; remove it
+and log the time again.
 
 ## Layout
 
@@ -79,7 +85,7 @@ crates/worklog-git              local Git collector: discovery, safe git.exe run
 crates/worklog-github           GitHub REST connector: pull requests, reviews, comments (ADR-0015)
 crates/worklog-gitlab           GitLab Self-Managed REST connector: merge requests, notes, approvals (ADR-0016)
 crates/worklog-http             pinned HTTPS client (ureq, Windows certificate store) (ADR-0009)
-crates/worklog-jira             Jira Cloud REST connector: connection check, tickets, adding worklogs (ADR-0022)
+crates/worklog-jira             Jira Cloud REST connector: connection check, tickets, adding and removing worklogs (ADR-0022)
 crates/worklog-storage          SQLite (rusqlite): migrations, repositories, concurrency
 crates/worklog-exporter         versioned JSON export contract (v1), atomic file write
 crates/worklog-tracker          session lifecycle, aggregation, recovery (no Tauri/Win32)

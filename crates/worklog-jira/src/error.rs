@@ -81,6 +81,27 @@ pub enum JiraError {
     /// 413 for a worklog.
     #[error("this ticket has reached Jira's limit of worklogs (413)")]
     WorklogLimit,
+    /// The id of a worklog is not one Jira gives.
+    #[error("this worklog has no usable Jira id")]
+    InvalidWorklogId,
+    /// 400 for a removal. Jira answers this, not 403, without the project permission.
+    #[error(
+        "Jira did not remove the worklog (400). Your account may lack the permission \
+         \"Delete own worklogs\" in this project."
+    )]
+    RemovalRejected,
+    /// 403 for a removal.
+    #[error(
+        "Jira refused to remove the worklog (403). Your account may lack permission, and a \
+         token with scopes needs write:jira-work."
+    )]
+    RemovalForbidden,
+    /// 404 or 410 for a removal, and it could not be seen that the worklog is gone.
+    #[error(
+        "Jira removed nothing (404), and the app could not see that the worklog is gone. Your \
+         account may no longer see the ticket, or time tracking may be off."
+    )]
+    WorklogNotFound,
     /// 404 or 410.
     #[error("not found in Jira, or not visible to your account (404)")]
     NotFound,
@@ -135,6 +156,10 @@ impl JiraError {
             Self::WorklogRejected => "worklog_rejected",
             Self::WorklogForbidden => "worklog_forbidden",
             Self::WorklogLimit => "worklog_limit",
+            Self::InvalidWorklogId => "invalid_worklog_id",
+            Self::RemovalRejected => "removal_rejected",
+            Self::RemovalForbidden => "removal_forbidden",
+            Self::WorklogNotFound => "worklog_not_found",
             Self::NotFound => "not_found",
             Self::SiteNotFound => "site_not_found",
             Self::RateLimited { .. } => "rate_limited",

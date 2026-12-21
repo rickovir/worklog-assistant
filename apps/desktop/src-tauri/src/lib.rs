@@ -108,6 +108,7 @@ pub fn run() {
             posting::post_worklogs,
             posting::stop_posting,
             posting::check_worklog,
+            posting::remove_worklog,
             projects::get_project_overview,
             projects::create_project,
             projects::update_project,

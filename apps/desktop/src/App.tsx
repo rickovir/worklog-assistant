@@ -297,8 +297,8 @@ export default function App() {
                 Your activity stays on this computer, in a local database. Nothing is sent anywhere on its own: GitHub
                 and GitLab are contacted only when you connect them, list or check them, or press Sync now, and only for
                 the repositories and projects you choose. Jira is contacted only when you connect it, check access,
-                show your tickets, use Log to Jira or check a worklog, and the only thing the app changes there is to add
-                the worklogs you confirm. Claude Code is asked for its version and
+                show your tickets, use Log to Jira, or check or remove a worklog. The only things the app changes there
+                are to add the worklogs you confirm and to remove one of those when you ask. Claude Code is asked for its version and
                 login on this page and in Log to Jira. Work data goes to Anthropic only when you press Draft with Claude
                 there, and you can see exactly what is sent first. Local Git is read with read-only commands and never
                 uses the network.

@@ -8,6 +8,10 @@
 //   failed   one ticket refuses it;  unknown  one is not confirmed, and the check finds it
 //   missing  the same, and the check does not find it;  scope  the token may not add worklogs
 //   logged   you logged time by hand;  slow  5 s each, to stop it
+// and what it does when you remove one on the Review page:
+//   refused  it may not be removed;  lost  the removal is not confirmed, and the check finds
+//   it gone;  stays  the same, and the check finds the worklog still there;  gone  it was
+//   removed or moved in Jira before;  together  entries 7 and 8 are in one worklog
 // On the Review page entry 7 is always logged, and 8 perhaps. What is posted is kept until
 // the page is loaded again.
 // Claude's answer is wrong on purpose in some places, as the app's checks correct it.
@@ -252,11 +256,24 @@ function claudeRun(id: unknown): DraftOutcome | Promise<DraftOutcome> {
 
 // ----- posting ------------------------------------------------------------------------
 
-/** Worklogs by id; `date` names the day of the draft's entries, as their ids repeat. */
-const worklogs = new Map<number, { date: string | null; entryIds: number[]; ticketKey: string; confirmed: boolean; sentAt: number }>([
-  [1, { date: null, entryIds: [7], ticketKey: "DEMO-19", confirmed: true, sentAt: 0 }],
-  [2, { date: null, entryIds: [8], ticketKey: "OPS-7", confirmed: false, sentAt: 0 }],
+interface MockWorklog {
+  /** The day of the draft's entries, as their ids repeat; null for those of the Review page. */
+  date: string | null;
+  entryIds: number[];
+  ticketKey: string;
+  seconds: number;
+  confirmed: boolean;
+  removing: boolean;
+  sentAt: number;
+}
+
+const together = postCase === "together";
+const worklogs = new Map<number, MockWorklog>([
+  [1, { date: null, entryIds: together ? [7, 8] : [7], ticketKey: "DEMO-19", seconds: together ? 6780 : 4980, confirmed: true, removing: false, sentAt: 0 }],
+  [2, { date: null, entryIds: together ? [] : [8], ticketKey: "OPS-7", seconds: 1800, confirmed: false, removing: false, sentAt: 0 }],
 ]);
+/** The day the Review page shows. */
+export const reviewed = { date: "" };
 let stopped = false;
 let postRunning = false;
 
@@ -280,7 +297,9 @@ async function post(id: unknown, wanted: RowComment[], report: (row: PostedRow) 
       if (stoppedBefore) return { state: "notSent", message: "Not sent: you stopped before it.", worklogId: null };
       const worklogId = worklogs.size + 1;
       const save = (confirmed: boolean) =>
-        worklogs.set(worklogId, { date, entryIds: row.entryIds, ticketKey, confirmed, sentAt: Date.now() });
+        worklogs.set(worklogId, {
+          date, entryIds: row.entryIds, ticketKey, seconds: row.seconds, confirmed, removing: false, sentAt: Date.now(),
+        });
       if (postCase === "scope") {
         ended = true;
         return {
@@ -318,6 +337,18 @@ let wasOdd = false;
 async function check(id: number) {
   await new Promise((r) => window.setTimeout(r, 700));
   const worklog = worklogs.get(id)!;
+  if (worklog.removing) {
+    if (postCase !== "stays") {
+      worklog.entryIds = [];
+      return { state: "removed", message: null };
+    }
+    if (Date.now() - worklog.sentAt < 10_000) {
+      return { state: "unknown", message: "It is still in Jira, but Jira may still be removing it. Check again in a minute." };
+    }
+    worklog.confirmed = true;
+    worklog.removing = false;
+    return { state: "posted", message: "It is still in Jira. You can remove it again." };
+  }
   if (postCase !== "missing") {
     worklog.confirmed = true;
     return { state: "posted", message: null };
@@ -329,11 +360,41 @@ async function check(id: number) {
   return { state: "failed", message: "It is not in Jira. You can log this time again." };
 }
 
+async function remove(id: number) {
+  await new Promise((r) => window.setTimeout(r, 900));
+  const worklog = worklogs.get(id)!;
+  if (postCase === "refused") {
+    refuse(
+      'Jira did not remove the worklog (400). Your account may lack the permission "Delete own worklogs" in this project.',
+    );
+  }
+  if (postCase === "lost" || postCase === "stays") {
+    Object.assign(worklog, { confirmed: false, removing: true, sentAt: Date.now() });
+    return {
+      state: "unknown",
+      message:
+        "Jira did not confirm the removal, so the worklog may or may not still be there. Use Check in Jira before logging this time again.",
+    };
+  }
+  worklog.entryIds = [];
+  console.info("[mockTauri] removed worklog", id);
+  return {
+    state: "removed",
+    message:
+      postCase === "gone"
+        ? `The worklog was no longer on ${worklog.ticketKey}. If someone moved it to another ticket, it is still in Jira there; look before you log this time again.`
+        : null,
+  };
+}
+
 function marks(entryIds: number[]): WorklogMark[] {
   return [...worklogs].flatMap(([worklogId, w]) =>
     w.entryIds
       .filter((id) => w.date === null && entryIds.includes(id))
-      .map((entryId) => ({ entryId, worklogId, ticketKey: w.ticketKey, confirmed: w.confirmed, changed: false })),
+      .map((entryId) => ({
+        entryId, worklogId, ticketKey: w.ticketKey, confirmed: w.confirmed, removing: w.removing, changed: false,
+        site: "demo.atlassian.net", date: reviewed.date, seconds: w.seconds, entryCount: w.entryIds.length,
+      })),
   );
 }
 
@@ -379,6 +440,8 @@ export function handleDrafting(cmd: string, args: Record<string, unknown>, ticke
       return null;
     case "check_worklog":
       return check(Number(args.worklogId));
+    case "remove_worklog":
+      return remove(Number(args.worklogId));
     case "get_worklog_marks":
       return marks(args.entryIds as number[]);
     case "close_worklog_draft":

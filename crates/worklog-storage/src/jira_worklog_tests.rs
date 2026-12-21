@@ -377,3 +377,110 @@ fn marks_say_where_an_entry_is_logged_and_whether_it_changed_since() {
     f.store.approve_allocations(&[ids[0]], at(23)).unwrap();
     assert!(f.store.jira_entry_marks(&ids).unwrap()[0].changed);
 }
+
+/// A posted worklog of both entries whose removal has started.
+fn removing(f: &mut Fixture) -> JiraWorklogId {
+    let entries = f.entries.clone();
+    let id = f.save("DEMO-12", &entries).unwrap().id;
+    f.settle(id, JiraWorklogOutcome::Posted { worklog_id: "10" })
+        .unwrap();
+    f.store.start_removing_jira_worklog(id, at(23)).unwrap();
+    id
+}
+
+#[test]
+fn a_removed_worklog_frees_its_entries_and_stays_as_history() {
+    let mut f = fixture();
+    let id = removing(&mut f);
+    f.settle(id, JiraWorklogOutcome::Removed).unwrap();
+    let stored = f.store.jira_worklog(id).unwrap().unwrap();
+    assert_eq!(stored.state, JiraWorklogState::Removed);
+    assert_eq!(stored.worklog_id.as_deref(), Some("10"));
+    let entries = f.entries.clone();
+    let ids: Vec<AllocationId> = entries.iter().map(|e| e.id).collect();
+    assert!(f.store.jira_entry_marks(&ids).unwrap().is_empty());
+    let again = f.save("DEMO-13", &entries).unwrap();
+    assert_ne!(again.id, id);
+    assert_eq!(f.count(), 2);
+    // It never comes back.
+    assert!(matches!(
+        f.settle(id, JiraWorklogOutcome::Posted { worklog_id: "10" }),
+        Err(JiraWorklogError::AlreadySettled)
+    ));
+}
+
+#[test]
+fn a_started_removal_keeps_the_entries_locked_and_jiras_id() {
+    let mut f = fixture();
+    let id = removing(&mut f);
+    let entries = f.entries.clone();
+    for _ in 0..2 {
+        let stored = f.store.jira_worklog(id).unwrap().unwrap();
+        assert_eq!(stored.state, JiraWorklogState::Unknown);
+        assert_eq!(stored.worklog_id.as_deref(), Some("10"));
+        let mark = &f.store.jira_entry_marks(&[entries[1].id]).unwrap()[0];
+        assert!(mark.removing);
+        assert!(matches!(
+            f.save("DEMO-13", &entries[..1]),
+            Err(JiraWorklogError::AlreadyLogged { .. })
+        ));
+        // Without a clear answer nothing changes.
+        f.settle(id, JiraWorklogOutcome::Unknown).unwrap();
+    }
+    // It was in Jira, so it cannot have failed to get there.
+    assert!(matches!(
+        f.settle(id, JiraWorklogOutcome::Failed),
+        Err(JiraWorklogError::AlreadySettled)
+    ));
+    f.settle(id, JiraWorklogOutcome::Posted { worklog_id: "10" })
+        .unwrap();
+    assert!(!f.store.jira_entry_marks(&[entries[1].id]).unwrap()[0].removing);
+}
+
+#[test]
+fn only_a_posted_worklog_can_be_removed() {
+    let mut f = fixture();
+    let entries = f.entries.clone();
+    let id = f.save("DEMO-12", &entries[..1]).unwrap().id;
+    let refused = |f: &mut Fixture, id| {
+        assert!(matches!(
+            f.store.start_removing_jira_worklog(id, at(23)),
+            Err(JiraWorklogError::NotPosted)
+        ));
+    };
+    refused(&mut f, JiraWorklogId(99));
+    refused(&mut f, id);
+    f.settle(id, JiraWorklogOutcome::Unknown).unwrap();
+    refused(&mut f, id);
+    // Nor can one end as removed that was perhaps never there.
+    assert!(matches!(
+        f.settle(id, JiraWorklogOutcome::Removed),
+        Err(JiraWorklogError::AlreadySettled)
+    ));
+    f.settle(id, JiraWorklogOutcome::Failed).unwrap();
+    refused(&mut f, id);
+
+    let id = f.save("DEMO-12", &entries[..1]).unwrap().id;
+    f.settle(id, JiraWorklogOutcome::Posted { worklog_id: "10" })
+        .unwrap();
+    f.store.start_removing_jira_worklog(id, at(23)).unwrap();
+    refused(&mut f, id);
+    f.settle(id, JiraWorklogOutcome::Removed).unwrap();
+    refused(&mut f, id);
+}
+
+#[test]
+fn marks_say_what_a_removal_would_delete() {
+    let mut f = fixture();
+    let entries = f.entries.clone();
+    let id = f.save("DEMO-12", &entries).unwrap().id;
+    f.settle(id, JiraWorklogOutcome::Posted { worklog_id: "10" })
+        .unwrap();
+    f.store.reopen_allocation(entries[1].id, at(22)).unwrap();
+    f.store.delete_allocation(entries[1].id, at(22)).unwrap();
+    let mark = &f.store.jira_entry_marks(&[entries[0].id]).unwrap()[0];
+    assert_eq!((&*mark.site, mark.seconds), (SITE, 3600));
+    assert_eq!(mark.local_date, at(0).date_naive());
+    assert_eq!(mark.entry_count, 2, "also the one deleted since");
+    assert!(!mark.removing);
+}

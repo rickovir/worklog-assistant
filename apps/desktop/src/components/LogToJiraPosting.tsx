@@ -2,7 +2,7 @@
 // each worklog. The app posts one worklog at a time and never sends one again whose outcome
 // it does not know; Check in Jira looks for it there.
 import { useEffect, useRef, useState } from "react";
-import { Check, CircleAlert, Clock, Search, X } from "lucide-react";
+import { Check, CircleAlert, Clock, Search, Trash2, X } from "lucide-react";
 import {
   api,
   errorMessage,
@@ -124,6 +124,7 @@ const STATE: Record<WorklogState, { label: string; tone: Tone; icon: typeof Chec
   failed: { label: "Not in Jira", tone: "danger", icon: X },
   unknown: { label: "Not confirmed", tone: "warn", icon: CircleAlert },
   notSent: { label: "Not sent", tone: "neutral", icon: Clock },
+  removed: { label: "Removed", tone: "neutral", icon: Trash2 },
 };
 
 /** "2 posted, 1 not confirmed." */
@@ -131,7 +132,7 @@ export function summary(rows: DraftRow[], results: Results): string {
   const count = (state: WorklogState) => rows.filter((row) => results[rowKey(row)]?.state === state).length;
   return (Object.keys(STATE) as WorklogState[])
     .filter((state) => count(state) > 0)
-    .map((state) => `${count(state)} ${STATE[state].label.replace(/^[NP]/, (c) => c.toLowerCase())}`)
+    .map((state) => `${count(state)} ${STATE[state].label.replace(/^[NPR]/, (c) => c.toLowerCase())}`)
     .join(", ");
 }
 
@@ -182,6 +183,11 @@ export function PostResults({
           />
         ))}
       </ul>
+      {!posting && has("posted") && (
+        <p className="text-sm text-muted">
+          If a worklog is on the wrong ticket, you can remove it from its entry on the Review page.
+        </p>
+      )}
       {!posting && (has("failed") || has("notSent")) && (
         <p className="text-sm text-muted">
           To change a ticket or a comment, close this and start a new draft. Entries that are logged are left out of it.

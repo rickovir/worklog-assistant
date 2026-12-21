@@ -180,13 +180,13 @@ impl HttpClient for FakeJira {
     }
 }
 
-/// Answers each `POST` with the next of `answers` and keeps what was sent. A `POST` beyond
+/// Answers each write with the next of `answers` and keeps what was sent. A write beyond
 /// them panics, so a second one never goes unnoticed.
 #[derive(Debug)]
 pub struct FakeWriter {
     base: String,
     answers: Mutex<Vec<Result<HttpResponse, HttpError>>>,
-    /// Path and body of each request.
+    /// Path and body of each `POST`; `DELETE` and path, with no body, of each `DELETE`.
     pub sent: Mutex<Vec<(String, Value)>>,
 }
 
@@ -205,6 +205,21 @@ impl FakeWriter {
     pub fn count(&self) -> usize {
         self.sent.lock().unwrap().len()
     }
+
+    /// The path of `url`, for a request that is signed in.
+    fn path(&self, url: &str, auth: Auth<'_>) -> String {
+        match auth {
+            Auth::Basic { user, token } => assert_eq!((user, token.expose()), (EMAIL, TOKEN)),
+            other => panic!("Jira uses Basic authentication, not {other:?}"),
+        }
+        let path = url.strip_prefix(&self.base).expect("only the API root");
+        path.to_owned()
+    }
+
+    fn answer(&self, path: String, body: Value) -> Result<HttpResponse, HttpError> {
+        self.sent.lock().unwrap().push((path, body));
+        self.answers.lock().unwrap().remove(0)
+    }
 }
 
 impl WriteClient for FakeWriter {
@@ -215,18 +230,17 @@ impl WriteClient for FakeWriter {
         auth: Auth<'_>,
         body: &str,
     ) -> Result<HttpResponse, HttpError> {
-        let path = url.strip_prefix(&self.base).expect("only the API root");
-        match auth {
-            Auth::Basic { user, token } => assert_eq!((user, token.expose()), (EMAIL, TOKEN)),
-            other => panic!("Jira uses Basic authentication, not {other:?}"),
-        }
-        let body = serde_json::from_str(body).unwrap();
-        self.sent.lock().unwrap().push((path.to_owned(), body));
-        self.answers.lock().unwrap().remove(0)
+        let path = self.path(url, auth);
+        self.answer(path, serde_json::from_str(body).unwrap())
     }
 
-    fn delete(&self, _: &str, _: &[(&str, &str)], _: Auth<'_>) -> Result<HttpResponse, HttpError> {
-        panic!("nothing is deleted in this stage")
+    fn delete(
+        &self,
+        url: &str,
+        _: &[(&str, &str)],
+        auth: Auth<'_>,
+    ) -> Result<HttpResponse, HttpError> {
+        self.answer(format!("DELETE {}", self.path(url, auth)), Value::Null)
     }
 }
 

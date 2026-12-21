@@ -1,4 +1,5 @@
-//! Worklogs: adding one, the only write of this crate, and reading what a ticket has.
+//! Worklogs: adding one and removing one, the only writes of this crate, and reading what a
+//! ticket has.
 //!
 //! Jira has no idempotency key for worklogs, so each carries a random post id in a worklog
 //! property. After an unclear outcome nothing is sent again; [`find_worklog`] looks for the
@@ -8,7 +9,7 @@ use std::fmt;
 
 use chrono::{DateTime, FixedOffset, Utc};
 use serde_json::{Value, json};
-use worklog_http::{HttpError, WriteClient};
+use worklog_http::{HttpError, HttpResponse, WriteClient};
 
 use crate::api::{JiraApi, SCOPE_WORK, SCOPE_WRITE, parse};
 use crate::connect::ensure_signed_in;
@@ -20,6 +21,7 @@ use crate::wire;
 /// The worklog property that holds the post id.
 const PROPERTY: &str = "worklog-assistant";
 const PAGE_SIZE: usize = 1000;
+const ACCEPT_JSON: [(&str, &str); 1] = [("Accept", "application/json")];
 /// Pages read at most. Jira Cloud allows far fewer worklogs on a ticket.
 const MAX_PAGES: usize = 100;
 
@@ -46,30 +48,41 @@ impl fmt::Debug for NewWorklog<'_> {
     }
 }
 
-/// Why adding a worklog did not succeed.
+/// Why a change in Jira did not succeed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PostError {
-    /// Jira refused it, or it was never sent: nothing was logged.
-    NotLogged {
+pub enum WriteError {
+    /// Jira refused it, or it was never sent: nothing was changed.
+    NotDone {
         /// Why.
         error: JiraError,
         /// Jira's status, when it answered.
         status: Option<u16>,
     },
-    /// It may or may not be in Jira. Never send it again without [`find_worklog`].
+    /// It may or may not have happened. Look with [`find_worklog`] or [`has_worklog`]
+    /// before anything is sent again.
     Unknown {
         /// Jira's status, when it answered.
         status: Option<u16>,
     },
 }
 
-impl PostError {
+impl WriteError {
     fn not_sent(error: JiraError) -> Self {
-        Self::NotLogged {
+        Self::NotDone {
             error,
             status: None,
         }
     }
+}
+
+/// How removing a worklog succeeded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Removal {
+    /// Jira removed it.
+    Removed,
+    /// Jira did not find it, and the complete list of the ticket's worklogs does not have
+    /// it: it was removed, or moved to another ticket, outside the app.
+    AlreadyGone,
 }
 
 /// Text in Atlassian Document Format, one paragraph per line.
@@ -111,86 +124,145 @@ fn never_arrived(err: &HttpError) -> bool {
     )
 }
 
-/// Adds a worklog (`POST /rest/api/3/issue/{key}/worklog`) and returns Jira's id of it.
-/// Signs in first: Jira also takes this request anonymously. Watchers get no email, and
-/// Jira adjusts the remaining estimate itself.
+/// Sends one change and returns Jira's answer when it accepted it. `refused` names the
+/// error for a status that says nothing was done.
 ///
 /// Sent once. Only a 429, with which Jira says that it did nothing, is waited out and sent
 /// again.
-///
-/// # Errors
-/// [`PostError::NotLogged`] when nothing was logged, [`PostError::Unknown`] when that
-/// cannot be told: no answer, a broken connection, a server error or an unreadable answer.
-pub fn post_worklog(
+fn write(
     api: &JiraApi<'_>,
-    writer: &dyn WriteClient,
-    new: &NewWorklog<'_>,
-) -> Result<String, PostError> {
-    if !is_ticket_key(new.issue_key) {
-        return Err(PostError::not_sent(JiraError::InvalidTicketKey));
-    }
-    ensure_signed_in(api).map_err(PostError::not_sent)?;
-    let url = api.url(&format!(
-        "/rest/api/3/issue/{}/worklog?notifyUsers=false",
-        new.issue_key
-    ));
-    let body = body(new).to_string();
+    send: impl Fn() -> Result<HttpResponse, HttpError>,
+    refused: impl Fn(u16) -> JiraError,
+) -> Result<HttpResponse, WriteError> {
     let mut rate_waits = 0;
     let response = loop {
-        let headers = [("Accept", "application/json")];
-        match writer.post_json(&url, &headers, api.auth(), &body) {
+        match send() {
             Ok(response) if response.status() == 429 => {
                 api.wait_out(&response, &mut rate_waits)
-                    .map_err(|error| PostError::NotLogged {
+                    .map_err(|error| WriteError::NotDone {
                         error,
                         status: Some(429),
                     })?;
             }
             Ok(response) => break response,
-            Err(err) if never_arrived(&err) => return Err(PostError::not_sent(err.into())),
+            Err(err) if never_arrived(&err) => return Err(WriteError::not_sent(err.into())),
             Err(err) => {
                 tracing::warn!(code = err.code(), "no answer to a worklog");
-                return Err(PostError::Unknown { status: None });
+                return Err(WriteError::Unknown { status: None });
             }
         }
     };
     let status = response.status();
     let error = match status {
-        200..=299 => {
-            return match parse::<wire::Added>(&response, "worklog") {
-                Ok(added) if !added.id.is_empty() => Ok(added.id),
-                _ => Err(PostError::Unknown {
-                    status: Some(status),
-                }),
-            };
-        }
-        400 => JiraError::WorklogRejected,
+        200..=299 => return Ok(response),
         401 if api.token_kind() == TokenKind::Scoped => {
             JiraError::MissingScope { scope: SCOPE_WRITE }
         }
         401 => JiraError::Unauthorized,
-        403 => JiraError::WorklogForbidden,
-        404 | 410 => JiraError::NotFound,
-        // A proxy may give up on a request that Jira is still working on.
-        408 => {
-            return Err(PostError::Unknown {
-                status: Some(status),
-            });
-        }
-        413 => JiraError::WorklogLimit,
-        402..=499 => JiraError::UnexpectedStatus { status },
+        // A proxy may give up on a request (408) that Jira is still working on.
+        400..=407 | 409..=499 => refused(status),
         _ => {
             tracing::warn!(status, "a worklog was not confirmed");
-            return Err(PostError::Unknown {
+            return Err(WriteError::Unknown {
                 status: Some(status),
             });
         }
     };
     tracing::info!(status, code = error.code(), "Jira refused a worklog");
-    Err(PostError::NotLogged {
+    Err(WriteError::NotDone {
         error,
         status: Some(status),
     })
+}
+
+/// Adds a worklog (`POST /rest/api/3/issue/{key}/worklog`) and returns Jira's id of it.
+/// Signs in first: Jira also takes this request anonymously. Watchers get no email, and
+/// Jira adjusts the remaining estimate itself.
+///
+/// # Errors
+/// [`WriteError::NotDone`] when nothing was logged, [`WriteError::Unknown`] when that
+/// cannot be told: no answer, a broken connection, a server error or an unreadable answer.
+pub fn post_worklog(
+    api: &JiraApi<'_>,
+    writer: &dyn WriteClient,
+    new: &NewWorklog<'_>,
+) -> Result<String, WriteError> {
+    if !is_ticket_key(new.issue_key) {
+        return Err(WriteError::not_sent(JiraError::InvalidTicketKey));
+    }
+    ensure_signed_in(api).map_err(WriteError::not_sent)?;
+    let url = api.url(&format!(
+        "/rest/api/3/issue/{}/worklog?notifyUsers=false",
+        new.issue_key
+    ));
+    let body = body(new).to_string();
+    let response = write(
+        api,
+        || writer.post_json(&url, &ACCEPT_JSON, api.auth(), &body),
+        |status| match status {
+            400 => JiraError::WorklogRejected,
+            403 => JiraError::WorklogForbidden,
+            404 | 410 => JiraError::NotFound,
+            413 => JiraError::WorklogLimit,
+            _ => JiraError::UnexpectedStatus { status },
+        },
+    )?;
+    match parse::<wire::Added>(&response, "worklog") {
+        Ok(added) if !added.id.is_empty() => Ok(added.id),
+        _ => Err(WriteError::Unknown {
+            status: Some(response.status()),
+        }),
+    }
+}
+
+/// Removes one worklog (`DELETE /rest/api/3/issue/{key}/worklog/{id}`). Signs in first.
+/// Watchers get no email, and Jira adjusts the remaining estimate itself.
+///
+/// Pass only an id that [`post_worklog`] or [`find_worklog`] returned: this function cannot
+/// tell whose worklog it is.
+///
+/// A 404 alone proves nothing: Jira also answers it when the ticket is hidden from the
+/// account or time tracking is off. The worklog then counts as gone only when the complete
+/// list of the ticket's worklogs can be read and does not have it.
+///
+/// # Errors
+/// [`WriteError::NotDone`] when this request removed nothing, [`WriteError::Unknown`] when
+/// that cannot be told.
+pub fn remove_worklog(
+    api: &JiraApi<'_>,
+    writer: &dyn WriteClient,
+    issue_key: &str,
+    worklog_id: &str,
+) -> Result<Removal, WriteError> {
+    if !is_ticket_key(issue_key) {
+        return Err(WriteError::not_sent(JiraError::InvalidTicketKey));
+    }
+    // Without an id this would be the address that removes several worklogs at once.
+    if worklog_id.is_empty() || !worklog_id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(WriteError::not_sent(JiraError::InvalidWorklogId));
+    }
+    ensure_signed_in(api).map_err(WriteError::not_sent)?;
+    let url = api.url(&format!(
+        "/rest/api/3/issue/{issue_key}/worklog/{worklog_id}?notifyUsers=false"
+    ));
+    let result = write(
+        api,
+        || writer.delete(&url, &ACCEPT_JSON, api.auth()),
+        |status| match status {
+            400 => JiraError::RemovalRejected,
+            403 => JiraError::RemovalForbidden,
+            404 | 410 => JiraError::WorklogNotFound,
+            _ => JiraError::UnexpectedStatus { status },
+        },
+    );
+    match result {
+        Ok(_) => Ok(Removal::Removed),
+        Err(WriteError::NotDone {
+            error: JiraError::WorklogNotFound,
+            ..
+        }) if has_worklog(api, issue_key, worklog_id) == Ok(false) => Ok(Removal::AlreadyGone),
+        Err(err) => Err(err),
+    }
 }
 
 /// Every worklog of a ticket that `filter` (query parameters) selects, oldest first. An
@@ -247,6 +319,19 @@ pub fn find_worklog(
             })
         })
         .map(|worklog| worklog.id))
+}
+
+/// Whether the ticket has the worklog with Jira's id `worklog_id`.
+///
+/// # Errors
+/// As [`find_worklog`]: then nothing is known.
+pub fn has_worklog(
+    api: &JiraApi<'_>,
+    issue_key: &str,
+    worklog_id: &str,
+) -> Result<bool, JiraError> {
+    let worklogs = list(api, issue_key, "expand=properties")?;
+    Ok(worklogs.iter().any(|worklog| worklog.id == worklog_id))
 }
 
 /// Time an account has logged on a ticket.

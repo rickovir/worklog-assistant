@@ -1,6 +1,7 @@
 // Jira Cloud connection (ADR-0022, Stage 13.2): connect one site with an API token, check
 // access, judge the ticket query by the tickets it finds, replace or remove the token.
-// Everything here only reads from Jira; worklogs are posted in Log to Jira. The token is
+// Everything here only reads from Jira; worklogs are posted in Log to Jira and
+// removed on the Review page. The token is
 // sent to the app once and kept only in Windows Credential Manager; it is never shown again.
 import { useEffect, useState } from "react";
 import { KeyRound, ListChecks, ShieldCheck, Ticket, Trash2 } from "lucide-react";
@@ -67,7 +68,8 @@ function TokenFields({ value, onChange }: { value: EnteredToken; onChange: (valu
           <p className="max-w-3xl text-xs text-muted">
             Select the scopes <strong className="font-mono text-fg">read:jira-user</strong>,{" "}
             <strong className="font-mono text-fg">read:jira-work</strong> and{" "}
-            <strong className="font-mono text-fg">write:jira-work</strong>. The last one is needed only to post worklogs.
+            <strong className="font-mono text-fg">write:jira-work</strong>. The last one is needed only to post and
+            remove worklogs.
           </p>
         ) : (
           <p className="max-w-3xl text-xs text-warn">
@@ -526,7 +528,8 @@ export function JiraPanel({ onError }: { onError: (message: string) => void }) {
         <p className="max-w-3xl">
           Lists your tickets on one Jira Cloud site, so that approved entries can be logged to them with Log to Jira on
           the Review page. The app reads each ticket&apos;s key, summary, type, status, parent and worklogs, never its
-          description or comments, and adds only worklogs you confirm. Tickets are not stored.
+          description or comments. It changes one thing in Jira: it adds the worklogs you confirm, and removes one of
+          those when you ask. Tickets are not stored.
         </p>
       </div>
 
