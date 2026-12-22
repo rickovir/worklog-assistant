@@ -6,9 +6,14 @@
   `--include-development-activity` (Stage 12 decision G), ADR number 0021. Stage 11.1 done
   (ADR-0021, `worklog_exporter::snapshot`, commit `b285d5e`). Stage 11.2 done (commit
   `8c82a66`): `crates/worklog-mcp` as a library (config, `source`, `views`, `query`) with
-  view, validation, privacy, size, read-only, schema-skew and dependency tests; no `rmcp`
-  yet. **11.3–11.5 are paused** since 2026-12-19 (decision J of `phase-6-jira-worklogs.md`,
-  ADR-0022), which also reverses the "no Jira writes" and "no AI inside the app" of §11.
+  view, validation, privacy, size, read-only, schema-skew and dependency tests. 11.3–11.5
+  were paused on 2026-12-19 (decision J of `phase-6-jira-worklogs.md`, ADR-0022, which also
+  reverses the "no Jira writes" and "no AI inside the app" of §11 for the app itself) and
+  **resumed on 2026-12-21, after Stage 13**. Stage 11.3 implemented: `rmcp` 3.16, the four
+  tools (`server.rs`) and the `worklog-mcp` program, tested with temporary databases only,
+  not yet with Claude Desktop or Claude Code. Stage 11.4 implemented: the prompt
+  `draft_worklogs` (`prompts.rs`) and the schema document as a resource, tested the same
+  way. 11.5 is open.
 - Date: 2026-12-16
 - Scope: a separate, read-only **MCP server** that lets Claude Desktop and Claude Code
   read your recorded work and your approved entries, so Claude can help you draft
@@ -66,7 +71,9 @@ tools, because every tool works on a 1.1 document either way.
   (picked up by the existing `crates/*` workspace glob). It does not link Tauri, the
   tracker, the Windows monitor, credentials, HTTP, Git, GitHub or GitLab crates.
   Dependencies: `worklog-core`, `worklog-storage`, `worklog-exporter`, `rmcp`, `tokio`,
-  `serde`, `serde_json`, `schemars`, `chrono`, `tracing`, `tracing-subscriber`.
+  `serde`, `serde_json`, `schemars`, `chrono`, `thiserror`, `tracing`, `tracing-subscriber`,
+  and `iana-time-zone` (the zone's name in every response, as in the desktop export; `chrono`
+  already brought it in).
 - **Transport: stdio.** The client (Claude Desktop or Claude Code) starts the binary as a
   child process and talks JSON-RPC over stdin/stdout. Logs go to **stderr only**
   (`tracing-subscriber` with `with_writer(std::io::stderr)`), because anything else on
@@ -228,16 +235,51 @@ Looked up with Context7 (`/websites/rs_rmcp_rmcp`, docs.rs for `rmcp`):
   for failures the caller should see. `ToolAnnotations` has `read_only`/`idempotent`
   setters.
 
-**Not verified** (checked at implementation, step 11.3): the exact latest 3.x patch
-version and its MSRV against our `rust-version = 1.92`; whether `stdio_pipes` (mentioned
-as faster on Linux) matters on Windows; which MCP protocol revision the version
-negotiates with current Claude Desktop/Code; whether the RUSTSEC advisory concerns the
-`chrono` we already use (we keep `chrono` at the workspace version and run
-`cargo audit`/`cargo deny` if available); the exact `#[tool]` attribute syntax for
-annotations; current Claude Desktop config and `claude mcp add` syntax in §3.
+**Verified in step 11.3** (2026-12-21; docs.rs through Context7, the source of the crate,
+and our tests):
 
-The version is pinned to one minor (`rmcp = "=3.x.y"` or `~3.x`) because the macros
-are the API surface most likely to change between minors.
+- **Version:** 3.16.0 is the latest. Its minimum Rust version is 1.88, and the crates it
+  adds need at most 1.89, below our `rust-version = 1.92`.
+- **Pin:** `~3.16.0`, one minor, because the macros are the API surface most likely to
+  change between minors. `default-features = false` with `macros`, `server` and
+  `transport-io`; `base64` is not needed.
+- **Annotations:** `#[tool(description = …, annotations(title = "…", read_only_hint = true,
+  idempotent_hint = true, open_world_hint = false))]`. `description` takes a constant.
+- **Protocol revision:** in the `initialize` handshake the server agrees to the client's
+  revision from 2024-11-05 to 2025-11-25, and answers 2025-11-25 to a newer or unknown one.
+  Revision 2026-07-28 has no handshake; the SDK serves it too (`server/discover`). Which
+  revision Claude Desktop and Claude Code offer today was not checked: any of these works.
+- **`stdio_pipes`:** no use here. Outside Linux it falls back to the same blocking handles
+  as `stdio()`.
+- **RUSTSEC-2026-0543:** it does concern our `chrono`. It is informational, "chrono is
+  unmaintained", covers every version and names no vulnerability. `rmcp` without its
+  `chrono` feature adds no use of it, but the whole workspace already depends on `chrono`;
+  replacing it is a decision for the workspace, not for this stage. `cargo audit` and
+  `cargo deny` are not installed here, so the other new crates were not scanned.
+- **Arguments:** `Parameters<T>` turns a missing or mistyped argument into a tool error, not
+  `invalid_params`. To keep §4, `server.rs` takes the raw arguments and parses them itself.
+- **Logs:** `rmcp` logs rejected arguments at `warn` and whole responses at `trace`. The
+  program therefore logs only its own events and ignores `RUST_LOG`.
+
+**Verified in step 11.4** (2026-12-21; the source of `rmcp` 3.16.0 and our tests):
+
+- **Prompt arguments:** for prompts, unlike for tools, `Parameters<T>` does answer a missing
+  or mistyped argument with `invalid_params`. `server.rs` still takes the raw arguments, so
+  that messages match the tools' and a rejected call is logged.
+- **Argument order:** the arguments `#[prompt]` derives from a schema come out sorted by name
+  (`endDate` before `startDate`). They are written out by hand, start first, for clients that
+  fill them by position.
+- **Capabilities:** `#[tool_handler]` and `#[prompt_handler]` on one `impl` generate a
+  `get_info` with tools and prompts, but never resources, so `get_info` is written by hand.
+  No subscriptions and no list-changed notifications are offered.
+- **Resources:** `list_resources` and `read_resource` are plain `ServerHandler` methods; with
+  the capability on, `resources/templates/list` answers an empty list by itself.
+- **Unknown resource:** `ErrorData::resource_not_found` is code -32002. For a client on
+  revision 2026-07-28 the SDK turns it into `invalid_params` (-32602), as that revision asks.
+- **Features:** none added; `macros` and `server` cover prompts and resources.
+
+**Not verified** (left for step 11.5): the current Claude Desktop config and
+`claude mcp add` syntax in §3.
 
 Alternative considered: a hand-written JSON-RPC loop (initialize, tools/list,
 tools/call, prompts, resources). Fewer dependencies, but we would own protocol version

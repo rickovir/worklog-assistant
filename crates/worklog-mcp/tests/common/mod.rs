@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use chrono::{DateTime, NaiveDate, Offset, TimeDelta, TimeZone, Utc};
+use rusqlite::{Connection, types::ValueRef};
 use serde::Serialize;
 use tempfile::TempDir;
 use worklog_core::{
@@ -580,4 +581,55 @@ pub fn redact_titles(db: &Db) {
     store
         .set_title_mode(worklog_core::TitleCaptureMode::Redacted)
         .unwrap();
+}
+
+// ----- looking at the database from outside ------------------------------------------------
+
+/// Every row of every table, as text, plus the schema version.
+pub fn checksum(conn: &Connection) -> Vec<String> {
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let mut out = vec![format!(
+        "user_version={}",
+        conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap()
+    )];
+    for table in tables {
+        let mut stmt = conn.prepare(&format!("SELECT * FROM \"{table}\"")).unwrap();
+        let columns = stmt.column_count();
+        let mut rows = stmt.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            let mut line = format!("{table}:");
+            for i in 0..columns {
+                let value = match row.get_ref(i).unwrap() {
+                    ValueRef::Null => "null".to_owned(),
+                    ValueRef::Integer(n) => n.to_string(),
+                    ValueRef::Real(f) => f.to_string(),
+                    ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
+                    ValueRef::Blob(b) => format!("{b:?}"),
+                };
+                line.push_str(&value);
+                line.push('|');
+            }
+            out.push(line);
+        }
+    }
+    out
+}
+
+/// Changes when another connection commits.
+pub fn data_version(conn: &Connection) -> i64 {
+    conn.query_row("PRAGMA data_version", [], |r| r.get(0))
+        .unwrap()
+}
+
+/// Makes the database look like one of another version of the app.
+pub fn set_user_version(db: &Db, version: i64) {
+    let conn = Connection::open(&db.path).unwrap();
+    conn.pragma_update(None, "user_version", version).unwrap();
 }

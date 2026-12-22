@@ -221,6 +221,9 @@ worklog in Jira lets you check (§6 of the proposal).
 
 Stage 11 stops after 11.2. `worklog-mcp` stays as it is, as a library without a program.
 
+*Update 2026-12-21:* the pause ended with Stage 13. Stage 11.3 added the program (ADR-0021).
+It stays read-only and does not read the Jira tables; only the app writes to Jira.
+
 ## Consequences
 
 - Work data leaves the machine in two new ways, to Anthropic and to Jira, each time because you asked for it.

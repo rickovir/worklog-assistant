@@ -11,11 +11,21 @@ mod error;
 mod git;
 mod github;
 mod gitlab;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used from Stage 14.3 on (ADR-0023)")
+)]
+mod hiding;
 mod jira;
 mod posting;
 mod projects;
 mod review;
 mod state;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used from Stage 14.2 on (ADR-0023)")
+)]
+mod tray_state;
 mod window_context;
 
 use std::sync::{Arc, Mutex};

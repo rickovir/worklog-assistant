@@ -1,7 +1,9 @@
 # ADR-0021: A read-only MCP server for Claude
 
-- Status: Accepted, paused after Stage 11.2 (the library crate exists, the server does not).
-  ADR-0022 drafts and posts Jira worklogs inside the app instead
+- Status: Accepted. Stages 11.1 to 11.4 implemented (the server, its four tools, the prompt
+  and the schema resource); the user documentation (11.5) is open. Paused after
+  11.2 on 2026-12-19 for Stage 13 (ADR-0022, Jira worklogs inside the app) and resumed after
+  it on 2026-12-21
 - Date: 2026-12-17
 - Builds on: ADR-0003 (read-only connections, WAL), ADR-0007 (export contract),
   ADR-0019 (approved entries, 1.1), ADR-0020 (development activity, 1.2)
@@ -61,9 +63,12 @@ stay under a 48 KiB budget, with explicit `truncated` markers.
 
 ### SDK (decision G)
 
-`rmcp` (the official Rust SDK), its minor version pinned, without default features.
+`rmcp` (the official Rust SDK), its minor version pinned (3.16), without default features.
 All logic that shapes responses is plain Rust without `rmcp`, so an SDK change touches
-only the server module.
+only the server module and `main.rs`.
+
+The program logs its own events only (tool, outcome, duration) and ignores `RUST_LOG`,
+because the SDK logs arguments and responses and clients keep a server's stderr in files.
 
 ## Consequences
 

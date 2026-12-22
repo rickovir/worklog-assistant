@@ -6,7 +6,7 @@
 //! connection or transaction is kept between calls, so WAL checkpoints are never held
 //! back. A missing file is reported, never created.
 //!
-//! The reads are synchronous; Stage 11.3 runs them on `spawn_blocking`.
+//! The reads are synchronous; [`crate::server`] runs them on `spawn_blocking`.
 
 use std::path::{Path, PathBuf};
 
