@@ -27,6 +27,7 @@ mod projects;
 mod reporting;
 mod source_repositories;
 mod store;
+mod tray_hint;
 mod window_context;
 
 #[cfg(test)]

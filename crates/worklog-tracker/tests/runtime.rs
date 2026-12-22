@@ -2,7 +2,7 @@
 #![expect(clippy::unwrap_used, reason = "test helpers fail loudly")]
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -160,6 +160,47 @@ fn shutdown_while_tracking_interrupts_the_session_and_never_resumes() {
     thread::sleep(Duration::from_millis(50));
     assert!(handle.status().session.is_none());
     assert!(store.active_session().unwrap().is_none());
+}
+
+/// On exit the main thread waits in `shutdown` and runs nothing else. A listener that only
+/// posts work to it, as the tray's does, must not keep the session from being saved
+/// (ADR-0023).
+#[test]
+fn shutdown_saves_the_session_while_posted_work_is_not_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("t.db");
+    let store = open(&db);
+    let (post, main_thread_queue) = mpsc::channel();
+    let handle = Tracker::spawn(
+        Engine::new(store, config()),
+        config().poll_interval,
+        FakeForeground(Arc::new(Mutex::new(Some(window("Code.exe"))))),
+        ActiveUser,
+        SystemClock,
+        move |event| {
+            let _ = post.send(event);
+        },
+    );
+    let session = handle.start().unwrap();
+
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || {
+        handle.shutdown();
+        let _ = done.send(());
+    });
+    finished
+        .recv_timeout(Duration::from_secs(5))
+        .expect("shutdown must not wait for the posted work");
+
+    assert_eq!(
+        open(&db).session(session.id).unwrap().status,
+        SessionStatus::Interrupted
+    );
+    let last = main_thread_queue.try_iter().last();
+    assert!(
+        matches!(last, Some(TrackerEvent::StatusChanged(status)) if status.session.is_none()),
+        "the last posted status says that tracking ended"
+    );
 }
 
 #[test]
