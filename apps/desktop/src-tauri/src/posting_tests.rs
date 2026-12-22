@@ -926,6 +926,23 @@ fn nothing_is_removed_while_worklogs_are_posted_checked_or_removed() {
 }
 
 #[test]
+fn quitting_knows_whether_posting_runs() {
+    let drafting = Drafting::default();
+    assert!(!drafting.is_posting());
+    let running = drafting.start_posting().unwrap();
+    assert!(drafting.is_posting());
+    drop(running);
+    assert!(!drafting.is_posting());
+
+    let died = catch_unwind(AssertUnwindSafe(|| {
+        let _running = drafting.start_posting().unwrap();
+        panic!("crash while posting");
+    }));
+    assert!(died.is_err());
+    assert!(!drafting.is_posting());
+}
+
+#[test]
 fn time_already_logged_on_the_ticket_that_day_is_found() {
     let mut app = App::new(2);
     let id = app.draft();

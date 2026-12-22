@@ -1,7 +1,8 @@
 # ADR-0023: Running in the background with a tray icon
 
-- Status: Accepted. Stage 14.1 implemented (the rules as pure code, the hint setting); the
-  tray icon (14.2), hiding (14.3) and the paused page (14.4) are open
+- Status: Accepted. Stages 14.1 (the rules as pure code, the hint setting) and 14.2 (one
+  running app, the tray icon, Quit) implemented; hiding (14.3) and the paused page (14.4)
+  are open
 - Date: 2026-12-22
 - Builds on: ADR-0003 (concurrency), ADR-0005 (tracking semantics, unchanged), ADR-0022
   (worklogs being sent)

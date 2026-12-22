@@ -6,8 +6,8 @@
 use chrono::{DateTime, TimeZone, Utc};
 use worklog_tracker::TrackerStatus;
 
-/// Application name in the tooltip and the messages.
-const APP_NAME: &str = "Worklog Assistant";
+/// Application name in the tooltip, the menu and the messages.
+pub const APP_NAME: &str = "Worklog Assistant";
 
 /// Whether tracking runs, and since when.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +65,10 @@ impl TrayState {
     }
 
     /// The message shown once, after the window was hidden for the first time.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "used from Stage 14.3 on (ADR-0023)")
+    )]
     pub fn first_hide_message(self) -> String {
         let recording = match self {
             Self::Stopped => "is still running. It is not recording.",
