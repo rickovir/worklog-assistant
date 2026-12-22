@@ -1,6 +1,7 @@
 # Worklog Assistant – Phase 8 Stage 15 (an installable app) proposal
 
-- Status: Proposed. Nothing is implemented; the decisions in §13 are open.
+- Status: Decisions A–L in §13 approved on 2026-12-22 (H: the "work blocks" icon). Nothing is
+  implemented.
 - Date: 2026-12-22
 - Scope: one `setup.exe` that installs, upgrades and removes the app and `worklog-mcp.exe` on
   your own PC, and a switch to start the app with Windows.
@@ -147,10 +148,12 @@ The Claude desktop app is a packaged Windows app, and Windows gives it private c
 
 - An installer started by Claude could end up in that private storage too. **You start the setup
   yourself**, from Explorer or your own terminal.
-- A `worklog-mcp.exe` started by Claude Desktop may see the old copy. This is not tested, and it
-  matters for Stage 11.5: mixing one database with the log file of another can give wrong results
-  or damage. Until it is settled, do not start the app or the server from Claude on the default path.
-- Removing the old private copy probably solves it. That is a separate task, with your approval.
+- Throwaway tests on 2026-12-22 showed that this mix **loses saved rows without an error**, and that
+  removing the old copy is not enough: rows can also be lost if Claude's process opens the database
+  first (ADR-0021).
+- `worklog-mcp.exe` now refuses such a database and never writes to its files (Stage 11.5). **The app
+  has no such check**: do not start it from Claude. Step 15.1 adds one (L).
+- Moving the old private copy aside is a separate task that waits for your approval.
 
 ## 6. Uninstalling (F)
 
@@ -176,6 +179,11 @@ would happen**. In the tray version with Start with Windows this could go unnoti
 I recommend a native message with the reason and what to do, then exit (K). It names the database
 folder and contains no recorded data. A log file is not part of this stage.
 
+**Private storage (L):** the app uses the same message to refuse to start when Windows redirects its
+database, `-wal` or `-shm` into another program's private folder (§5). It uses the server's test, the
+real path of the file lies in `Packages\<name>\LocalCache`, and runs it **before** opening the
+database. New files are redirected too, so the test must also work when no database file exists yet.
+
 ## 8. Shipping `worklog-mcp.exe` (I)
 
 Both programs must have the same schema version, so they are always installed together, side by
@@ -196,13 +204,36 @@ used only for building the installer.
 only the main program. A hook uses Tauri's own check for the second file, on install and uninstall.
 Closing it is safe: it only reads, and keeps nothing open between calls.
 
+- Step 15.3 needs the Stage 11.5 server, with its database check, to be committed first.
 - Restart the Claude client after an upgrade. If the client starts the old server again during the
   installation, close the client first. To be tried.
 
 ## 9. Icon and version
 
-**Icon (H):** a clock in the style of the sidebar and the tray, drawn as one SVG. `tauri icon`
-creates the sizes. You see it before it is committed.
+**Icon (H, chosen on 2026-12-22):** "work blocks", six blocks building up like steps on an indigo
+tile, instead of a clock. `tauri icon` creates the sizes from this drawing:
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#6366f1"/>
+  <g fill="#c7d2fe">
+    <rect x="12" y="38" width="12" height="14" rx="3"/>
+    <rect x="26" y="38" width="12" height="14" rx="3"/>
+    <rect x="40" y="38" width="12" height="14" rx="3"/>
+  </g>
+  <g fill="#ffffff">
+    <rect x="26" y="22" width="12" height="14" rx="3"/>
+    <rect x="40" y="22" width="12" height="14" rx="3"/>
+  </g>
+  <rect x="40" y="10" width="12" height="10" rx="3" fill="#6ee7b7"/>
+</svg>
+```
+
+- One icon for light and dark: the tile has a contrast of 4.0 : 1 on `#f3f3f3` and 3.7 : 1 on
+  `#202020`. To be looked at on the real taskbar.
+- Six blocks are too small at 16 pixels. That size and the tray icons get a simpler drawing with
+  three larger steps, and the tray keeps its green dot while tracking. You see it first.
+- The clock in the sidebar is replaced too, so the app has one symbol.
 
 **Version (G):** the only source becomes `version` under `[workspace.package]` in `Cargo.toml`.
 
@@ -247,7 +278,7 @@ uninstaller does not remove that one. The switch is therefore refused while runn
 | Development identity, start-up message, hidden start | `src-tauri/src/lib.rs`, `window.rs` |
 | Token prefix for debug builds | `crates/worklog-credentials` |
 | Switch | `src-tauri/src/autostart.rs`, NEW; Settings page |
-| Icons, version | `icons/`, `Cargo.toml`, `package.json`, `App.tsx` |
+| Icons, version | `icons/`, `icons/tray/`, the sidebar, `Cargo.toml`, `package.json`, `App.tsx` |
 | Script `npm run installer` | `package.json` |
 | Documents | ADR-0024, README, `DATABASE.md` |
 
@@ -258,7 +289,8 @@ No database migration.
 | Area | Automatic tests |
 |---|---|
 | Development identity | Debug and release have different identifiers and token prefixes; a development store never lists or deletes an installed app's token |
-| Start-up message | Text for newer database, locked, failed backup; no recorded data in it |
+| Start-up message | Text for newer database, locked, failed backup, private storage; no recorded data in it |
+| Private storage | A redirected database, `-wal` or `-shm` is refused before anything is opened; the normal folder is accepted |
 | Hidden start | `--autostart` hides only when the tray exists; it never starts tracking |
 | Version | `worklog-mcp --version` equals the app's version |
 
@@ -280,19 +312,22 @@ The start-up message is tested with a temporary database, not with yours.
 
 ## 13. Decisions
 
+All twelve were approved on 2026-12-22; H is your choice of icon, the others are as recommended.
+
 | | Question | Recommended | Alternative |
 |---|---|---|---|
 | A | Installer | **NSIS, current user only** | MSI, or per machine |
 | B | Signing | **Unsigned** for your own PC | Buy a certificate now |
-| C | Publisher shown by Windows | **Your name** | "Worklog Assistant". Hard to change later |
+| C | Publisher shown by Windows | **Your name**: "Ricko Virnanda" | "Worklog Assistant". Hard to change later |
 | D | Development version | **Own data folder and own tokens** | Share both, and never run a new migration in development while you need the installed app |
 | E | Upgrading | **`/P /UPDATE /R`**, documented; downgrades refused | The normal window only |
 | F | Deleting data on uninstall | **Keep Tauri's box, add a second question** | Ignore the box, so uninstalling can never delete data |
 | G | Version | **`Cargo.toml` only**, first installed version 0.2.0 | Keep the copies and add a test that they agree |
-| H | Icon | **A clock like the tray icon**, shown to you first | Your own drawing |
+| H | Icon | **Chosen: work blocks** (§9), also for the tray and the sidebar | – |
 | I | `worklog-mcp.exe` | **In the same setup**; the installer closes it if it runs | Ship it separately |
 | J | Start with Windows | **In this stage**, off by default, with the official plugin | Later, or about 60 lines of our own registry code |
 | K | Failed start | **A native message** | Also write a log file |
+| L | App started inside Claude's private storage | **Refuse to start, with a message**, in step 15.1 | Only the warning in the README |
 
 J approves one new dependency.
 
@@ -303,8 +338,8 @@ Each step ends with `cargo fmt --check`, clippy with `-D warnings`, `cargo test 
 
 | # | Step | Done when |
 |---|---|---|
-| 15.1 | ADR-0024; separate development identity and tokens; start-up message | Tests pass; item 6, development side |
-| 15.2 | One version source; the icon | About shows the version; you approved the icon |
+| 15.1 | ADR-0024; separate development identity and tokens; start-up message; refusing private storage | Tests pass; item 6, development side |
+| 15.2 | One version source; the icon | About shows the version; you approved the small sizes |
 | 15.3 | Installer configuration, hooks, `worklog-mcp.exe`; first setup file | **You try items 1–4 and 6–9** |
 | 15.4 | Start with Windows | Item 5 |
 | 15.5 | README (install, upgrade, go back, uninstall), `DATABASE.md`, status here | Documents reviewed |
