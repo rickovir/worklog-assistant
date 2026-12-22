@@ -2,7 +2,8 @@
 //!
 //! Startup recovers sessions abandoned by a crash (never resuming them) and spawns the
 //! tracker thread in the stopped state. Tracking starts only from the `start_tracking`
-//! command. On exit, a running session is finished as `interrupted`.
+//! command or the tray menu. Minimizing and closing the window hide it in the tray. On exit,
+//! a running session is finished as `interrupted`.
 
 mod categories;
 mod commands;
@@ -11,21 +12,15 @@ mod error;
 mod git;
 mod github;
 mod gitlab;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used from Stage 14.3 on (ADR-0023)")
-)]
 mod hiding;
 mod jira;
 mod posting;
 mod projects;
 mod review;
 mod state;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used from Stage 14.2 on (ADR-0023)")
-)]
+mod tray;
 mod tray_state;
+mod window;
 mod window_context;
 
 use std::sync::{Arc, Mutex};
@@ -38,6 +33,8 @@ use worklog_tracker::{Engine, Tracker, TrackerEvent, recover_interrupted_session
 use worklog_windows_monitor::{WindowsForegroundSource, WindowsInputSource};
 
 use crate::state::AppState;
+use crate::tray_state::TrayState;
+use crate::window::MainWindow;
 
 /// Event carrying the new [`worklog_tracker::TrackerStatus`].
 pub const EVENT_ACTIVITY_CHANGED: &str = "tracking://activity-changed";
@@ -52,7 +49,14 @@ const DATABASE_FILE: &str = "worklog.db";
 pub fn run() {
     init_logging();
     let app = tauri::Builder::default()
+        // First, so a second start ends before anything else runs, above all `setup`, which
+        // opens the database.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            window::open(app);
+        }))
         .plugin(tauri_plugin_dialog::init())
+        .manage(MainWindow::default())
+        .on_window_event(window::on_event)
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
             commands::start_tracking,
@@ -153,12 +157,17 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("tauri application failed to build");
 
-    app.run(|handle, event| {
-        if let RunEvent::Exit = event
-            && let Some(state) = handle.try_state::<AppState>()
-        {
-            state.tracker.shutdown();
+    app.run(|handle, event| match event {
+        // Nothing prevents an exit once it is requested.
+        RunEvent::ExitRequested { .. } => window::set_quitting(handle),
+        RunEvent::Exit => {
+            // The end of the Windows session comes here without a request.
+            window::set_quitting(handle);
+            if let Some(state) = handle.try_state::<AppState>() {
+                state.tracker.shutdown();
+            }
         }
+        _ => {}
     });
 }
 
@@ -195,6 +204,8 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         move |event| emit(&handle, event),
     );
 
+    let tray_state = TrayState::from(&tracker.status());
+
     app.manage(AppState {
         tracker: Arc::new(tracker),
         config,
@@ -205,12 +216,20 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         gitlab_sync: Arc::new(Mutex::new(())),
         drafting: Arc::default(),
     });
+    if let Err(err) = tray::create(app, tray_state) {
+        tracing::error!(error = %err, "could not create the tray icon; running without it");
+    }
     Ok(())
 }
 
+/// The tracker's listener. It runs on the tracker thread, which must never wait for the main
+/// thread (see [`tray`]), so it only posts work.
 fn emit(handle: &AppHandle, event: TrackerEvent) {
     let result = match event {
-        TrackerEvent::StatusChanged(status) => handle.emit(EVENT_ACTIVITY_CHANGED, status),
+        TrackerEvent::StatusChanged(status) => {
+            tray::post_state(handle, TrayState::from(&status));
+            handle.emit(EVENT_ACTIVITY_CHANGED, status)
+        }
         TrackerEvent::SessionLost => handle.emit(EVENT_SESSION_LOST, ()),
         TrackerEvent::Error(message) => handle.emit(EVENT_ERROR, message),
     };

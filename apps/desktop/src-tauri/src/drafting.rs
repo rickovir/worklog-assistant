@@ -446,6 +446,11 @@ impl Drafting {
         Ok(guard)
     }
 
+    /// Whether worklogs are being posted, checked or removed right now.
+    pub(crate) fn is_posting(&self) -> bool {
+        matches!(self.posting.try_lock(), Err(TryLockError::WouldBlock))
+    }
+
     /// Ends a running batch after the worklog that is being sent.
     pub(crate) fn stop_posting(&self) {
         self.stop.store(true, Ordering::SeqCst);
