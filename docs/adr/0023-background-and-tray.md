@@ -1,8 +1,8 @@
 # ADR-0023: Running in the background with a tray icon
 
-- Status: Accepted. Stages 14.1 (the rules as pure code, the hint setting) and 14.2 (one
-  running app, the tray icon, Quit) implemented; hiding (14.3) and the paused page (14.4)
-  are open
+- Status: Accepted. Stages 14.1 (the rules as pure code, the hint setting), 14.2 (one
+  running app, the tray icon, Quit) and 14.3 (hiding, the first-time message) implemented;
+  14.3 is still to be tried in the running app, and the paused page (14.4) is open
 - Date: 2026-12-22
 - Builds on: ADR-0003 (concurrency), ADR-0005 (tracking semantics, unchanged), ADR-0022
   (worklogs being sent)
@@ -25,7 +25,11 @@ window ended the app and with it the session.
   minimize and X work as Windows programs normally do, so the window cannot get lost.
 - Tauri has no "minimized" event. A resize event is checked against the window's state.
 - Opening calls `show`, `unminimize`, `set_focus`, in this order. In tao 0.38 the opposite
-  order would show the window, hide it and show it again.
+  order would show the window, hide it and show it again. The three run as one piece of work
+  on the main thread, and a resize event during it does not hide the window.
+- Before hiding a minimized window, the app calls `minimize` on it. tao 0.38 notices only its
+  own minimize button and menu. If something else minimized the window, `hide` would remove
+  the minimized style, and the window would come back off the screen.
 - Hiding never starts, stops or changes tracking.
 
 ### The tray
@@ -69,6 +73,10 @@ session would not be saved.
 - After the first hide, one native message says that the app still runs and whether it is
   recording (decision E). The key `tray_hint_shown` in the `settings` table then keeps it from
   coming again. No migration.
+- The key is saved only on OK. Closed with Esc or X, the message comes again after the next
+  hide.
+- The message has no parent window: the main window is hidden at that moment, and a parent
+  could not be used while the message is open.
 - Starting with Windows is not included (decision F). If it is added after packaging, it is
   off by default and never starts tracking.
 

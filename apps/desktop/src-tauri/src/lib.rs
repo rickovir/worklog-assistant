@@ -2,7 +2,8 @@
 //!
 //! Startup recovers sessions abandoned by a crash (never resuming them) and spawns the
 //! tracker thread in the stopped state. Tracking starts only from the `start_tracking`
-//! command or the tray menu. On exit, a running session is finished as `interrupted`.
+//! command or the tray menu. Minimizing and closing the window hide it in the tray. On exit,
+//! a running session is finished as `interrupted`.
 
 mod categories;
 mod commands;
@@ -11,10 +12,6 @@ mod error;
 mod git;
 mod github;
 mod gitlab;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used from Stage 14.3 on (ADR-0023)")
-)]
 mod hiding;
 mod jira;
 mod posting;
@@ -37,6 +34,7 @@ use worklog_windows_monitor::{WindowsForegroundSource, WindowsInputSource};
 
 use crate::state::AppState;
 use crate::tray_state::TrayState;
+use crate::window::MainWindow;
 
 /// Event carrying the new [`worklog_tracker::TrackerStatus`].
 pub const EVENT_ACTIVITY_CHANGED: &str = "tracking://activity-changed";
@@ -57,6 +55,8 @@ pub fn run() {
             window::open(app);
         }))
         .plugin(tauri_plugin_dialog::init())
+        .manage(MainWindow::default())
+        .on_window_event(window::on_event)
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
             commands::start_tracking,
@@ -157,12 +157,17 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("tauri application failed to build");
 
-    app.run(|handle, event| {
-        if let RunEvent::Exit = event
-            && let Some(state) = handle.try_state::<AppState>()
-        {
-            state.tracker.shutdown();
+    app.run(|handle, event| match event {
+        // Nothing prevents an exit once it is requested.
+        RunEvent::ExitRequested { .. } => window::set_quitting(handle),
+        RunEvent::Exit => {
+            // The end of the Windows session comes here without a request.
+            window::set_quitting(handle);
+            if let Some(state) = handle.try_state::<AppState>() {
+                state.tracker.shutdown();
+            }
         }
+        _ => {}
     });
 }
 

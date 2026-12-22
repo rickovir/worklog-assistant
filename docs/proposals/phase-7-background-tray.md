@@ -1,9 +1,9 @@
 # Worklog Assistant – Phase 7 Stage 14 (run in the background with a tray icon) proposal
 
 - Status: Decisions A–H in §10 approved as recommended on 2026-12-21. Stages
-  14.1 (ADR-0023, the rules as pure code, the hint setting) and 14.2 (one running app, the
-  tray icon and its menu, Quit) implemented on 2026-12-22. Minimize and X still work as
-  before.
+  14.1 (ADR-0023, the rules as pure code, the hint setting), 14.2 (one running app, the
+  tray icon and its menu, Quit) and 14.3 (minimize and X hide, the first-time message)
+  implemented on 2026-12-22. Items 1–8 of §9 are still to be tried; 14.4 is open.
 - Date: 2026-12-21
 - Scope: minimizing hides the window (no taskbar button) while the app and tracking keep
   running; an icon in the Windows notification area ("hidden icons") brings it back.

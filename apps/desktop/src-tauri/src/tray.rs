@@ -135,6 +135,11 @@ pub fn create(app: &App, state: TrayState) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Whether the icon was created, so a hidden window can be brought back.
+pub fn is_ready(app: &AppHandle) -> bool {
+    app.try_state::<Tray>().is_some()
+}
+
 /// Lets the main thread show `state` later and returns at once, so the tracker thread can
 /// call it (see the module documentation).
 pub fn post_state(app: &AppHandle, state: TrayState) {

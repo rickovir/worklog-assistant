@@ -65,10 +65,6 @@ impl TrayState {
     }
 
     /// The message shown once, after the window was hidden for the first time.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "used from Stage 14.3 on (ADR-0023)")
-    )]
     pub fn first_hide_message(self) -> String {
         let recording = match self {
             Self::Stopped => "is still running. It is not recording.",
