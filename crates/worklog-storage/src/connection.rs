@@ -4,6 +4,7 @@ use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
+use rusqlite::config::DbConfig;
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior};
 use worklog_core::StoreError;
 
@@ -13,9 +14,26 @@ pub enum OpenMode {
     /// Read and write; applies pending migrations. Used by the desktop app, which owns
     /// the schema.
     ReadWriteMigrate,
-    /// Read only (`query_only`); refuses a schema version it does not know. Intended for
-    /// readers such as the future MCP server.
+    /// Read only (`query_only`); refuses a schema version it does not know. For readers in
+    /// the app itself. The file is opened read-write, so closing the last connection still
+    /// checkpoints, as SQLite does for any connection.
     ReadOnly,
+    /// For another program reading while the app has the database open (its `-wal` and
+    /// `-shm` exist): the file itself is opened read-only and closing never checkpoints or
+    /// deletes the WAL (ADR-0021). SQLite may still create a missing `-wal` or `-shm`, so
+    /// the caller checks that both exist.
+    Observer,
+    /// For another program reading while nothing has the database open (there is no
+    /// `-wal`): reads the main file alone, takes no locks and creates no file. The caller
+    /// must check that the file did not change during the read.
+    Immutable,
+}
+
+impl OpenMode {
+    /// Whether the connection may write and migrate.
+    const fn writes(self) -> bool {
+        matches!(self, Self::ReadWriteMigrate)
+    }
 }
 
 /// Tunables for a connection.
@@ -50,11 +68,50 @@ pub(crate) fn open(
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE
         }
         OpenMode::ReadOnly => OpenFlags::SQLITE_OPEN_READ_WRITE,
+        OpenMode::Observer | OpenMode::Immutable => OpenFlags::SQLITE_OPEN_READ_ONLY,
     } | OpenFlags::SQLITE_OPEN_NO_MUTEX
         | OpenFlags::SQLITE_OPEN_URI;
-    let conn = Connection::open_with_flags(path, flags).map_err(map_err)?;
+    let conn = if mode == OpenMode::Immutable {
+        Connection::open_with_flags(immutable_uri(path)?, flags)
+    } else {
+        Connection::open_with_flags(path, flags)
+    }
+    .map_err(map_err)?;
+    if mode == OpenMode::Observer {
+        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+            .map_err(map_err)?;
+    }
     configure(&conn, mode, options)?;
     Ok(conn)
+}
+
+/// `path` as an SQLite URI with `immutable=1`, the only way to ask for it.
+fn immutable_uri(path: &Path) -> Result<String, StoreError> {
+    let text = path
+        .to_str()
+        .ok_or_else(|| StoreError::InvalidData("the database path is not valid Unicode".into()))?;
+    let text = if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.to_owned()
+    };
+    let mut uri = String::from(if text.starts_with('/') {
+        "file://"
+    } else if text.as_bytes().get(1) == Some(&b':') {
+        "file:///"
+    } else {
+        "file:"
+    });
+    for c in text.chars() {
+        match c {
+            '%' => uri.push_str("%25"),
+            '?' => uri.push_str("%3f"),
+            '#' => uri.push_str("%23"),
+            c => uri.push(c),
+        }
+    }
+    uri.push_str("?immutable=1");
+    Ok(uri)
 }
 
 /// Opens a private in-memory database (tests and tools).
@@ -80,7 +137,7 @@ fn configure(conn: &Connection, mode: OpenMode, options: StoreOptions) -> Result
         .map_err(map_err)?;
     conn.pragma_update(None, "synchronous", "NORMAL")
         .map_err(map_err)?;
-    if mode == OpenMode::ReadOnly {
+    if !mode.writes() {
         conn.pragma_update(None, "query_only", true)
             .map_err(map_err)?;
     }

@@ -147,6 +147,8 @@ pub enum DatabaseStateView {
     Ready,
     /// No database at the configured path.
     Missing,
+    /// Claude Desktop shows the server a private copy, not the app's database: not read.
+    Redirected,
     /// The app is newer than this server: update worklog-mcp.
     ServerOutdated,
     /// The database is older than this server: start the updated app once.

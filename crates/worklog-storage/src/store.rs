@@ -29,7 +29,7 @@ impl SqliteStore {
     /// Opens the database at `path`.
     ///
     /// [`OpenMode::ReadWriteMigrate`] creates the file if needed and applies pending
-    /// migrations; [`OpenMode::ReadOnly`] requires the current schema version.
+    /// migrations; every other mode requires the current schema version.
     ///
     /// Before an existing database is upgraded, a verified backup is written next to it
     /// (`<name>.pre-v<N>.bak`, see ADR-0010). If the backup cannot be created and
@@ -60,7 +60,7 @@ impl SqliteStore {
                 migrations::migrate(&mut conn, options)?;
                 backup
             }
-            OpenMode::ReadOnly => {
+            OpenMode::ReadOnly | OpenMode::Observer | OpenMode::Immutable => {
                 migrations::verify(&conn)?;
                 None
             }

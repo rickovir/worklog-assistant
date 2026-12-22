@@ -65,8 +65,8 @@ data contract that must stay stable, privacy-safe and unambiguous.
 
 ## Consequences
 
-- One implementation of the contract; the future MCP server can call `build_export`
-  directly instead of parsing files.
+- One implementation of the contract; the MCP server builds its answers from
+  the same document instead of parsing files (ADR-0021).
 - Any format change shows up as a failing golden-file test.
 - Adding executable paths or other identity later is a compatible minor change; removing
   data after release would not be, which is why v1 starts minimal.

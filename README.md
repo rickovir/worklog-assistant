@@ -1,8 +1,8 @@
 # Worklog Assistant
 
 Local-first Windows desktop app that records foreground application activity during
-explicitly started tracking sessions. Later phases expose the data to Claude Desktop and
-Claude Code through MCP to draft Jira worklogs.
+explicitly started tracking sessions. A separate read-only MCP server lets Claude read the
+data to draft Jira worklogs ([Use with Claude](#use-with-claude)).
 
 Status: Phase 1 (tracking engine, storage, Windows monitoring), Phase 2 (daily
 dashboard), Phase 3 (JSON export), Phase 3.5 (development evidence) and Phase 4 Stages 9
@@ -90,6 +90,117 @@ While hidden, the pages stop reloading and catch up once when you open the windo
 batch, a sync or a Claude draft goes on, and an open Log to Jira draft is kept until you
 close it or quit. If the icon cannot be created, minimize and X work as in any other program.
 
+## Use with Claude
+
+`worklog-mcp.exe` is a separate, read-only MCP server (ADR-0021). With it, Claude can read your
+recorded work and approved entries and draft worklogs for you to copy into Jira. It never
+changes your data and never writes to Jira. The app does not start it or set it up: you add
+it to the client yourself. Tools, limits and errors are in `docs/schema/mcp-tools-v1.md`.
+
+### Claude Desktop's private copies
+
+Claude Desktop from the Windows installer runs in a container. Windows can show the programs it
+starts a private, older copy of files under `%APPDATA%`. If there is such a copy of `worklog.db`,
+the server refuses to read it and says so, because mixing it with the live database can lose
+recorded work. Check in PowerShell:
+
+```powershell
+Test-Path "$env:LOCALAPPDATA\Packages\Claude_*\LocalCache\Roaming\com.worklogassistant.desktop\worklog.db"
+```
+
+- `False`: nothing to do.
+- `True`: use Claude Code in a normal terminal window, which is outside the container. To use
+  Claude Desktop, quit it, then move that private file to a backup folder. Leave the file in
+  `%APPDATA%` alone.
+
+**Do not start the Worklog Assistant app itself from a Claude Desktop session**, for example with
+`npm run tauri dev`. The app has no such check, and this is how a private copy appears.
+
+### Build
+
+```powershell
+cargo build --release -p worklog-mcp
+```
+
+The program is `target\release\worklog-mcp.exe`. Build it again after each update of the app: both
+must know the same database version. A running server locks the file, so quit the client first.
+
+### Claude Code
+
+In a normal terminal window, with the full path of your copy:
+
+```powershell
+claude mcp add --scope user worklog -- "C:\path\to\worklog-assistant\target\release\worklog-mcp.exe"
+```
+
+`--scope user` makes it available in all your projects and keeps it out of any repository. Flags of
+the server go at the end, after the path. Then start `claude` and enter `/mcp` to see whether
+`worklog` is connected. To draft worklogs:
+
+```
+/mcp__worklog__draft_worklogs 2026-12-07 2026-12-11
+```
+
+You can also just ask, for example "Use worklog to show what I did yesterday".
+`@worklog:worklog://schema/activity-export-v1` attaches the description of the fields.
+
+### Claude Desktop
+
+Open Settings, then **Developer**, then **Edit Config**. Add
+the server to `claude_desktop_config.json`, next to any server already in `mcpServers`:
+
+```json
+{
+  "mcpServers": {
+    "worklog": {
+      "command": "C:\\path\\to\\worklog-assistant\\target\\release\\worklog-mcp.exe",
+      "args": []
+    }
+  }
+}
+```
+
+Double every backslash. Quit Claude Desktop completely and start it again. The server is then
+listed under **+**, **Connectors** in the chat box. The Code tab loads it too; Claude Code in
+a terminal does not read this file.
+
+### What Claude receives
+
+Whatever a tool returns becomes part of the conversation and is sent to Anthropic. Unlike an
+export, this access is standing: while the server is configured, Claude can ask for any day. The
+clients ask before they call a tool unless you allowed it for good.
+
+- **By default:** times, sessions, application names, window titles as the app's title setting and
+  your privacy rules allow, and approved entries with project names and your notes.
+- **Only with a flag:** your commits, pull and merge requests, reviews and comments, with titles,
+  branches, numbers and ticket keys.
+- **Never:** drafts (only their number), names of excluded applications, executable paths,
+  credentials, URLs, comment text or other people's activity.
+
+Window titles are partly written by others, such as web pages and email subjects, and could
+contain text that tries to instruct Claude. The server cannot act on anything, but other tools in
+the same conversation might. `--exclude-window-titles` is the cautious choice, and worklogs do
+not need titles.
+
+| Flag | Effect |
+|---|---|
+| `--exclude-window-titles` | No window titles |
+| `--exclude-notes` | No notes of your entries |
+| `--include-development-activity` | Adds your development activity |
+| `--db <path>` | Another database file |
+
+In Claude Desktop, put them in `args`: `["--exclude-window-titles", "--exclude-notes"]`. In Claude
+Code, remove the server and add it again. Ask Claude "what can worklog see?" to check:
+`get_status` reports it.
+
+### Remove it
+
+- Claude Code: `claude mcp remove --scope user worklog`
+- Claude Desktop: delete the `worklog` part from `claude_desktop_config.json`, then quit and start
+  it again.
+
+This ends the access. What Claude already received stays in those conversations.
+
 ## Layout
 
 ```
@@ -103,13 +214,14 @@ crates/worklog-github           GitHub REST connector: pull requests, reviews, c
 crates/worklog-gitlab           GitLab Self-Managed REST connector: merge requests, notes, approvals (ADR-0016)
 crates/worklog-http             pinned HTTPS client (ureq, Windows certificate store) (ADR-0009)
 crates/worklog-jira             Jira Cloud REST connector: connection check, tickets, adding and removing worklogs (ADR-0022)
+crates/worklog-mcp              read-only MCP server for Claude, worklog-mcp.exe (ADR-0021)
 crates/worklog-storage          SQLite (rusqlite): migrations, repositories, concurrency
 crates/worklog-exporter         versioned JSON export contract (v1), atomic file write
 crates/worklog-tracker          session lifecycle, aggregation, recovery (no Tauri/Win32)
 crates/worklog-windows-monitor  Win32 foreground window, process, idle, lock
 apps/desktop                    Tauri 2 + React + TypeScript + Tailwind
 docs/adr                        architecture decision records
-docs/schema                     export contract documentation and golden examples
+docs/schema                     export contract with golden examples, and the MCP tools
 ```
 
 ## Prerequisites

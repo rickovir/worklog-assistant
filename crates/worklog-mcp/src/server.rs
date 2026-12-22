@@ -140,6 +140,7 @@ impl ToolFailure {
         match self {
             Self::InvalidParams(_) => "invalid_params",
             Self::Database(SourceError::Missing { .. }) => "database_missing",
+            Self::Database(SourceError::Redirected) => "database_redirected",
             Self::Database(SourceError::ServerOutdated { .. }) => "server_outdated",
             Self::Database(SourceError::DatabaseOutdated { .. }) => "database_outdated",
             Self::Database(SourceError::Busy) => "database_busy",

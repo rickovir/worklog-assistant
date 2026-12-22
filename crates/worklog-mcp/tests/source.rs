@@ -176,3 +176,109 @@ fn development_activity_is_read_only_with_the_flag() {
     assert_eq!(with.schema_version, "1.2");
     assert_eq!(with.days[0].activity.as_ref().unwrap().len(), 4);
 }
+
+// ----- the app's files stay as they are (ADR-0021, "Claude Desktop's container") ----------
+
+/// Name and content of every file in the folder, except the `-shm` index: SQLite keeps
+/// its locks there and rebuilds it from the WAL.
+fn files(dir: &std::path::Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|file| file.unwrap())
+        .map(|file| (file.file_name().into_string().unwrap(), file.path()))
+        .filter(|(name, _)| !name.ends_with("-shm"))
+        .map(|(name, path)| (name, std::fs::read(path).unwrap()))
+        .collect()
+}
+
+fn sessions(source: &Source) -> Result<usize, SourceError> {
+    let range = DateRange::new(date("2026-12-01"), date("2026-12-31")).unwrap();
+    source
+        .read(range, &TZ, &options())
+        .map(|document| document.sessions.len())
+}
+
+fn add_session(conn: &Connection, start: &str) {
+    let start = utc(start).timestamp_millis();
+    conn.execute(
+        "INSERT INTO tracking_sessions (started_at, ended_at, last_heartbeat_at, status)
+         VALUES (?1, ?2, ?2, 'stopped')",
+        [start, start + 60_000],
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_private_copy_of_a_package_is_refused_and_left_alone() {
+    let db = empty_db();
+    let private = db.dir.path().join(r"Packages/Claude_x/LocalCache/Roaming");
+    std::fs::create_dir_all(&private).unwrap();
+    let path = private.join("worklog.db");
+    std::fs::copy(&db.path, &path).unwrap();
+    let before = files(&private);
+    let source = Source::new(path, Exposure::default());
+    assert_eq!(source.probe(), DatabaseState::Redirected);
+    let err = sessions(&source).unwrap_err();
+    assert!(matches!(err, SourceError::Redirected), "{err:?}");
+    assert!(err.to_string().contains("normal terminal window"), "{err}");
+    assert_eq!(files(&private), before);
+}
+
+#[test]
+fn with_the_app_closed_no_file_is_created() {
+    let db = empty_db();
+    // Characters with a meaning in an SQLite URI.
+    let folder = db.dir.path().join("a folder #1 100%20");
+    std::fs::create_dir(&folder).unwrap();
+    let path = folder.join("worklog.db");
+    std::fs::copy(&db.path, &path).unwrap();
+    let before = files(&folder);
+    let source = Source::new(path, Exposure::default());
+    assert_eq!(source.probe(), DatabaseState::Ready);
+    assert_eq!(sessions(&source).unwrap(), 0);
+    assert_eq!(files(&folder), before);
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1, "no -shm");
+}
+
+/// The last connection to close normally checkpoints the WAL into the main file and deletes
+/// it. If that main file is a private copy, the app's rows are lost.
+#[test]
+fn a_wal_is_read_but_never_checkpointed_or_deleted() {
+    let db = empty_db();
+    let app = Connection::open(&db.path).unwrap();
+    add_session(&app, "2026-12-07T02:00:00Z");
+    // The files as the app leaves them when it is killed: nobody has them open.
+    let left = tempfile::tempdir().unwrap();
+    for suffix in ["", "-wal", "-shm"] {
+        let name = format!("worklog.db{suffix}");
+        std::fs::copy(db.dir.path().join(&name), left.path().join(&name)).unwrap();
+    }
+    let before = files(left.path());
+    assert!(!before["worklog.db-wal"].is_empty());
+    let source = Source::new(left.path().join("worklog.db"), Exposure::default());
+    assert_eq!(sessions(&source).unwrap(), 1, "the row is only in the WAL");
+    assert_eq!(files(left.path()), before);
+}
+
+#[test]
+fn the_app_loses_nothing_when_it_closes_after_a_read() {
+    let db = empty_db();
+    let source = Source::new(db.path.clone(), Exposure::default());
+    let app = Connection::open(&db.path).unwrap();
+    add_session(&app, "2026-12-07T02:00:00Z");
+    assert_eq!(sessions(&source).unwrap(), 1);
+    add_session(&app, "2026-12-07T03:00:00Z");
+    assert_eq!(sessions(&source).unwrap(), 2);
+    app.close().unwrap();
+    assert_eq!(files(db.dir.path()).len(), 1, "the app removed its WAL");
+    assert_eq!(sessions(&source).unwrap(), 2);
+}
+
+#[test]
+fn a_wal_without_its_index_is_busy_and_nothing_is_created() {
+    let db = empty_db();
+    std::fs::write(db.dir.path().join("worklog.db-wal"), b"").unwrap();
+    let source = Source::new(db.path.clone(), Exposure::default());
+    assert_eq!(source.probe(), DatabaseState::Busy);
+    assert_eq!(std::fs::read_dir(db.dir.path()).unwrap().count(), 2);
+}
