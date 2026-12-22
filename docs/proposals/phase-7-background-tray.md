@@ -2,13 +2,14 @@
 
 - Status: Decisions A–H in §10 approved as recommended on 2026-12-21. Stages
   14.1 (ADR-0023, the rules as pure code, the hint setting), 14.2 (one running app, the
-  tray icon and its menu, Quit) and 14.3 (minimize and X hide, the first-time message)
-  implemented on 2026-12-22. Items 1–8 of §9 are still to be tried; 14.4 is open.
+  tray icon and its menu, Quit), 14.3 (minimize and X hide, the first-time message) and 14.4
+  (the page pauses while hidden, README, About) implemented on 2026-12-22. The list in §9 is
+  still to be tried in the running app.
 - Date: 2026-12-21
 - Scope: minimizing hides the window (no taskbar button) while the app and tracking keep
   running; an icon in the Windows notification area ("hidden icons") brings it back.
 - The next stage, an installable app, is only outlined (§12).
-- A new ADR-0023 will record the decisions. ADR-0005 (tracking semantics) does not change.
+- ADR-0023 records the decisions. ADR-0005 (tracking semantics) does not change.
 
 ## 1. What you will see
 
@@ -89,8 +90,8 @@ application**. That is wasted work when nobody looks, so:
 - start, stop and error messages are still received, and a running Jira batch, sync or
   Claude draft goes on.
 
-If the browser's visibility event proves unreliable here, Rust sends a small event of its
-own on hide and show.
+The fallback, a small event from Rust on hide and show, was not needed: a trial with the same
+library versions showed that the browser's visibility event follows the webview (ADR-0023).
 
 ## 5. Ending the app
 
@@ -166,7 +167,8 @@ apps/desktop/src-tauri/src/window.rs       NEW  hide, show, first-time hint
 apps/desktop/src-tauri/icons/tray/         NEW  tracking and stopped icons
 apps/desktop/src-tauri/src/lib.rs          plugin, window events, setup order, quit
 crates/worklog-storage                     + tray_hint_shown
-apps/desktop/src/hooks/useWindowVisible.ts NEW  pause and refresh
+apps/desktop/src/hooks/useWindowVisible.ts NEW  whether the page can be seen; the hooks that
+                                           reload pause and refresh by it
 docs/adr/0023-background-and-tray.md       NEW
 ```
 
@@ -260,7 +262,7 @@ Stage 11.5 (documentation for the MCP server and your own trial) stays open.
 | Waiting forever on exit loses the last seconds | The rule in §5, with a test |
 | The window cannot be brought back | Tray created first; without it nothing hides; a second start opens the window too |
 | Win+D hides it to the tray | Tried in 14.3. If it annoys you, the fallback is to hide only on the minimize button, which needs extra Win32 code |
-| The webview is blank for a moment when opening | The webview is made visible before the window; if that fails, it is not hidden at all and only the reloads pause |
+| The webview is blank for a moment when opening | The webview is made visible before the window. To be looked at by hand |
 | Windows ends the app early at shutdown | Recovery at the next start, as today |
 
 ## Out of scope

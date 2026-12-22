@@ -73,6 +73,23 @@ again. When Jira does not confirm the removal, the entries stay locked until **C
 Jira** shows whether the worklog is gone. The app cannot change a posted worklog; remove it
 and log the time again.
 
+### Running in the background
+
+Minimizing or closing (**X**) the window hides it, taskbar button included. The app and a
+running tracking session go on, and an icon near the clock shows which: with a dot while
+tracking, plain when not (ADR-0023). Windows 11 usually keeps new icons under the **^**
+arrow; drag it to the taskbar to keep it in sight. The first time, a message explains this.
+
+- **Click the icon** to open the window as you left it. Starting the app a second time does
+  the same.
+- **Right-click it** for the menu: the tracking state, Open, Start or Stop tracking, and Quit.
+- **To end the app, choose Quit.** A running session is saved and marked interrupted. Quit
+  asks first only while worklogs are being posted, checked or removed in Jira.
+
+While hidden, the pages stop reloading and catch up once when you open the window. A Jira
+batch, a sync or a Claude draft goes on, and an open Log to Jira draft is kept until you
+close it or quit. If the icon cannot be created, minimize and X work as in any other program.
+
 ## Layout
 
 ```
@@ -108,6 +125,10 @@ cargo test --workspace
 cargo clippy --workspace --all-targets
 cd apps/desktop; npm install; npm run tauri dev
 ```
+
+The app may still be running in the tray when its window is gone. A hidden app locks its
+`.exe`, so `cargo build` fails until you quit it. An installed app and `npm run tauri dev`
+count as the same app: while one runs, starting the other only shows the first one's window.
 
 The database lives in `%APPDATA%\com.worklogassistant.desktop\worklog.db`.
 

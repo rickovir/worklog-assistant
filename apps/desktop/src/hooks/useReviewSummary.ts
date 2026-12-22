@@ -1,8 +1,10 @@
 // What is left to review on a date, for the Review card on Today and the sidebar badge
 // (docs/proposals/phase-ui-revamp.md §4, decision B). Uses the existing get_day_review
-// command; reloads when the date or `refreshKey` changes, never on a timer.
+// command; reloads when the date or `refreshKey` changes, never on a timer. While the window
+// is hidden it waits, and showing the window reloads once.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../api";
+import { useWindowVisible } from "./useWindowVisible";
 
 export interface ReviewSummary {
   date: string;
@@ -20,6 +22,7 @@ export function useReviewSummary(date: string, refreshKey: unknown) {
   const [summary, setSummary] = useState<ReviewSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const request = useRef(0);
+  const visible = useWindowVisible();
 
   const load = useCallback(async () => {
     const id = ++request.current;
@@ -44,8 +47,8 @@ export function useReviewSummary(date: string, refreshKey: unknown) {
   }, [date]);
 
   useEffect(() => {
-    void load();
-  }, [load, refreshKey]);
+    if (visible) void load();
+  }, [visible, load, refreshKey]);
 
   // Only a summary of the requested date counts; one of the previous date is stale.
   return { summary: summary?.date === date ? summary : null, error, reload: load };

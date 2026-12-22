@@ -3,7 +3,7 @@
 // data comes from Rust commands (see api.ts); day boundaries and aggregation are
 // computed in the backend (ADR-0006). The selected date is shared by Today, Review and
 // Activity, and an open "today" follows midnight.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { api, errorMessage, type PrivacyPolicy, type TrackingSession } from "./api";
 import { AppUsage } from "./components/AppUsage";
 import { CategoryDayCard, CategoryRulesPanel, type RulePrefill } from "./components/CategoryRulesPanel";
@@ -29,25 +29,29 @@ import { useDashboard } from "./hooks/useDashboard";
 import { useReviewSummary } from "./hooks/useReviewSummary";
 import { useTheme, type ThemeChoice } from "./hooks/useTheme";
 import { useTracker } from "./hooks/useTracker";
+import { useWindowVisible } from "./hooks/useWindowVisible";
 import { addDays, todayKey } from "./lib/format";
 import { DATED_PAGES, PAGES, isTyping, useNavigation, type Page } from "./lib/navigation";
 import { Card, CardBody, CardHeader, SegmentedControl, TabPanel, Tabs, useToast } from "./ui";
 import { Info } from "lucide-react";
 import { version as APP_VERSION } from "../package.json";
 
-/** Follows the local calendar date; an open "today" view moves on at midnight. */
-function useToday(onRollover: (previous: string, next: string) => void) {
-  const [today, setToday] = useState(todayKey);
-  const previous = useRef(today);
-  useEffect(() => {
-    const timer = window.setInterval(() => setToday(todayKey()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  useEffect(() => {
-    if (previous.current !== today) onRollover(previous.current, today);
-    previous.current = today;
-  }, [today, onRollover]);
-  return today;
+/**
+ * The local calendar date, checked every 30 s while the window is visible. Every render
+ * reads it, so the render that shows the window again already has the new date after
+ * midnight, and the pages load once, for that date.
+ */
+function useToday(): string {
+  const visible = useWindowVisible();
+  const subscribe = useCallback(
+    (check: () => void) => {
+      if (!visible) return () => {};
+      const timer = window.setInterval(check, 30_000);
+      return () => window.clearInterval(timer);
+    },
+    [visible],
+  );
+  return useSyncExternalStore(subscribe, todayKey);
 }
 
 const PAGE_TITLE: Record<Exclude<Page, "today" | "review" | "activity">, string> = {
@@ -64,11 +68,13 @@ export default function App() {
   const [privacy, setPrivacy] = useState<PrivacyPolicy | null>(null);
   const [privacyVersion, setPrivacyVersion] = useState(0);
   const [exportOpen, setExportOpen] = useState(false);
-  const [logToJiraOpen, setLogToJiraOpen] = useState(false);
+  // The date Log to Jira was opened for, or null. It stays when midnight passes, so a draft
+  // left open while the window is hidden keeps its day.
+  const [logToJiraDate, setLogToJiraDate] = useState<string | null>(null);
   // Goes up when Log to Jira closes, so Review shows what was logged.
   const [loggedVersion, setLoggedVersion] = useState(0);
   const closeLogToJira = () => {
-    setLogToJiraOpen(false);
+    setLogToJiraDate(null);
     setLoggedVersion((n) => n + 1);
   };
   const [projectsTab, setProjectsTab] = useState<"projects" | "categories">("projects");
@@ -77,13 +83,12 @@ export default function App() {
 
   const { status, running, busy, toggle } = useTracker(setError);
 
-  const [date, setDate] = useState(todayKey);
-  const followToday = useCallback(
-    (previous: string, next: string) => setDate((d) => (d === previous ? next : d)),
-    [],
-  );
-  const today = useToday(followToday);
+  const today = useToday();
+  // Null follows today, so an open "today" moves on at midnight.
+  const [pickedDate, setPickedDate] = useState<string | null>(null);
+  const date = pickedDate ?? today;
   const isToday = date === today;
+  const setDate = useCallback((next: string) => setPickedDate(next === todayKey() ? null : next), []);
 
   // Reload when tracking starts/stops, the open segment changes, or privacy changes.
   const refreshKey = `${status.session?.id ?? "-"}|${status.current?.startedAt ?? "-"}|${privacyVersion}`;
@@ -135,7 +140,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [navigate, page, date, today]);
+  }, [navigate, page, date, today, setDate]);
 
   const { data } = dashboard;
   let todayBody;
@@ -202,7 +207,7 @@ export default function App() {
           refreshKey={`${refreshKey}|${loggedVersion}`}
           onError={setError}
           onExport={() => setExportOpen(true)}
-          onLogToJira={() => setLogToJiraOpen(true)}
+          onLogToJira={() => setLogToJiraDate(date)}
         />
       );
       break;
@@ -304,6 +309,10 @@ export default function App() {
                 uses the network.
               </p>
               <p>
+                Closing or minimizing the window does not end the app: it keeps running, and recording if tracking is
+                on, behind its icon near the clock. Choose Quit in the icon's menu to end it.
+              </p>
+              <p>
                 Nothing is approved without you, and idle time is shown, never judged. Exports are written only where you
                 save them.
               </p>
@@ -342,9 +351,9 @@ export default function App() {
         onGoToReview={() => navigate("review")}
       />
       {/* Mounted only while open: closing it forgets the draft. */}
-      {logToJiraOpen && (
+      {logToJiraDate && (
         <LogToJiraDialog
-          date={date}
+          date={logToJiraDate}
           today={today}
           onClose={closeLogToJira}
           onGoToSources={() => {
