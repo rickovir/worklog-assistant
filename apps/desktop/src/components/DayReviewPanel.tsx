@@ -15,6 +15,7 @@ import {
   type Project,
   type Suggestion,
 } from "../api";
+import { useWindowVisible } from "../hooks/useWindowVisible";
 import { CATEGORY_LABEL } from "../lib/categories";
 import { categoryLabel, projectLabel, type Names } from "../lib/reviewLabels";
 import { formatDuration, formatTime } from "../lib/format";
@@ -502,6 +503,7 @@ export function DayReviewPanel({
   const [busy, setBusy] = useState(false);
   const [showRejected, setShowRejected] = useState(false);
   const [hovered, setHovered] = useState<string | null>(null);
+  const visible = useWindowVisible();
 
   const refresh = useCallback(async () => {
     setBusy(true);
@@ -516,9 +518,10 @@ export function DayReviewPanel({
     }
   }, [date, onError]);
 
+  // Waits while the window is hidden; showing it reloads once.
   useEffect(() => {
-    void refresh();
-  }, [refresh, refreshKey]);
+    if (visible) void refresh();
+  }, [visible, refresh, refreshKey]);
 
   const act: Act = useCallback(
     /** Runs a change and reloads the day; resolves to whether the change was stored. */

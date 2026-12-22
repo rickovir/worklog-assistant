@@ -733,14 +733,30 @@ function handle(cmd: string, args: Args): unknown {
     case "choose_git_folder":
       return null;
     case "plugin:event|listen":
-      return 1;
+      listeners.set(++lastListener, { event: String(args!.event), callback: Number(args!.handler) });
+      return lastListener;
     case "plugin:event|unlisten":
+      listeners.delete(Number(args!.eventId));
       return null;
     default:
       if (/^(get|list)_/.test(cmd)) throw { kind: "mock", message: `The dev mock has no data for ${cmd}.` };
       // Changes succeed without effect; the reload shows the same fixture.
       console.info("[mockTauri]", cmd, args);
       return cmd.startsWith("accept_") || cmd.startsWith("reject_") || cmd.startsWith("split_") ? 1 : null;
+  }
+}
+
+// ----- events ---------------------------------------------------------------------------
+
+type Callback = (message: unknown) => void;
+const callbacks = new Map<number, Callback>();
+const listeners = new Map<number, { event: string; callback: number }>();
+let lastListener = 0;
+
+/** Sends an event to the page, from the browser console: `mockEmit("tracking://error", "…")`. */
+function mockEmit(event: string, payload: unknown) {
+  for (const [id, listener] of [...listeners]) {
+    if (listener.event === event) callbacks.get(listener.callback)?.({ event, id, payload });
   }
 }
 
@@ -755,11 +771,15 @@ export function installMockTauri() {
           new Promise((answer) => answer(handle(cmd, args))).then((value) => resolve(structuredClone(value)), reject);
         }, 120);
       }),
-    transformCallback: () => nextCallback++,
-    unregisterCallback: () => {},
+    transformCallback: (callback: Callback) => {
+      callbacks.set(nextCallback, callback);
+      return nextCallback++;
+    },
+    unregisterCallback: (id: number) => callbacks.delete(id),
     convertFileSrc: (path: string) => path,
     metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
   };
   w.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+  w.mockEmit = mockEmit;
   console.info("[mockTauri] Using made-up fixture data; the real backend is not connected.");
 }

@@ -1,8 +1,8 @@
 # ADR-0023: Running in the background with a tray icon
 
 - Status: Accepted. Stages 14.1 (the rules as pure code, the hint setting), 14.2 (one
-  running app, the tray icon, Quit) and 14.3 (hiding, the first-time message) implemented;
-  14.3 is still to be tried in the running app, and the paused page (14.4) is open
+  running app, the tray icon, Quit), 14.3 (hiding, the first-time message) and 14.4 (the
+  paused page) implemented; 14.3 and 14.4 are still to be tried in the running app
 - Date: 2026-12-22
 - Builds on: ADR-0003 (concurrency), ADR-0005 (tracking semantics, unchanged), ADR-0022
   (worklogs being sent)
@@ -31,6 +31,22 @@ window ended the app and with it the session.
   own minimize button and menu. If something else minimized the window, `hide` would remove
   the minimized style, and the window would come back off the screen.
 - Hiding never starts, stops or changes tracking.
+
+### The page while hidden
+
+- The app hides the webview after the window and shows it before the window. Hiding the window
+  alone does not tell WebView2 that nobody looks.
+- The page then sees the browser's own `visibilitychange` event, so Rust sends no event of its
+  own. Microsoft does not document this link, so it was tried on 2026-12-22 in a small program
+  with the same wry 0.58.2 and tao 0.38: hiding only the window left the page `visible`; hiding
+  the webview too made it `hidden`; timers and messages went on; showing it brought back the
+  event, the focus and a maximized window's size.
+- While hidden, the page pauses its 30-second reloads and the reloads after each switch of
+  application. When shown it reloads once, whatever changed, with today's date read again.
+- Tracker events, a Jira batch, a sync and a Claude draft go on. Log to Jira keeps the date it
+  was opened for, also past midnight.
+- Hiding or showing the webview never stops hiding or opening the window. If WebView2 refuses,
+  Tauri 2.13 logs it and reports no error, so the app cannot react to it.
 
 ### The tray
 
@@ -89,3 +105,4 @@ session would not be saved.
 - An installed app and `npm run tauri dev` count as the same app. A hidden app also locks its
   `.exe` against a new build.
 - Drafts kept in memory (ADR-0022) survive hiding, not quitting.
+- If another program shows the hidden window, it is empty until it is opened from the tray.

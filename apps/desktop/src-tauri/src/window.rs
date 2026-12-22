@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use tauri::{AppHandle, Manager, Window, WindowEvent};
+use tauri::{AppHandle, Manager, Webview, WebviewWindow, Window, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogResult};
 use worklog_storage::{OpenMode, SqliteStore, StoreOptions};
 
@@ -54,7 +54,8 @@ pub fn open(app: &AppHandle) {
 
 /// The order matters: in tao 0.38, `unminimize` before `show` would show the window, hide it
 /// and show it again. In between, the window is visible and still minimized, which is
-/// exactly what [`on_event`] hides, hence `opening`.
+/// exactly what [`on_event`] hides, hence `opening`. The page comes first, so the window
+/// never appears without it and `set_focus` finds it.
 fn open_now(app: &AppHandle) {
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
         tracing::warn!("there is no main window to open");
@@ -62,6 +63,7 @@ fn open_now(app: &AppHandle) {
     };
     let state = app.state::<MainWindow>();
     state.opening.store(true, Ordering::SeqCst);
+    set_page_visible(&window, true);
     let result = window
         .show()
         .and_then(|()| window.unminimize())
@@ -69,6 +71,20 @@ fn open_now(app: &AppHandle) {
     state.opening.store(false, Ordering::SeqCst);
     if let Err(err) = result {
         tracing::warn!(error = %err, "could not open the main window");
+    }
+}
+
+/// Tells the webview whether anyone can see it. Hiding the window alone does not: only this
+/// changes the page's `document.visibilityState`, on which it pauses its reloads. Scripts,
+/// events and running commands go on.
+///
+/// Never stops hiding or opening. An error here means that the app is ending; if WebView2
+/// itself refuses, Tauri logs that and returns no error.
+fn set_page_visible(window: &WebviewWindow, visible: bool) {
+    let page: &Webview = window.as_ref();
+    let result = if visible { page.show() } else { page.hide() };
+    if let Err(err) = result {
+        tracing::warn!(error = %err, visible, "could not change the visibility of the page");
     }
 }
 
@@ -109,6 +125,11 @@ fn hide(window: &Window) {
     if let Err(err) = hide_now(window) {
         tracing::warn!(error = %err, "could not hide the main window");
         return;
+    }
+    // After the window, so nobody sees it empty and the focus does not come back to it.
+    match window.app_handle().get_webview_window(MAIN_WINDOW) {
+        Some(window) => set_page_visible(&window, false),
+        None => tracing::warn!("there is no page to hide"),
     }
     show_hint_once(window.app_handle());
 }
