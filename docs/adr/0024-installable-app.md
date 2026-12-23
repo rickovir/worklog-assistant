@@ -1,8 +1,8 @@
 # ADR-0024: An installable app, separate from development
 
-- Status: Accepted. Stage 15.1 implemented (separate development app, the message when the app
-  cannot start, refusing private storage), not yet tried in the running app. Stages 15.2 to 15.5
-  (version and icon, installer, Start with Windows, documentation) are not started
+- Status: Accepted. Stages 15.1 (separate development app, the message when the app cannot start,
+  refusing private storage) and 15.2 (one version, the icon) implemented, not yet tried in the
+  running app. Stages 15.3 to 15.5 (installer, Start with Windows, documentation) are not started
 - Date: 2026-12-23
 - Builds on: ADR-0003 (concurrency), ADR-0005 (tracking semantics) and ADR-0010 (backup before
   migrating), all unchanged; ADR-0012 (credential storage), ADR-0021 (private copies), ADR-0023
@@ -27,14 +27,15 @@ to change it, and a start that fails must say so: a release build has no console
 | D | Debug builds are a separate app with their own data folder and tokens | **15.1** |
 | E | Upgrades with `/P /UPDATE /R`; an older version over a newer one is refused | 15.3 |
 | F | Uninstalling keeps the data; deleting it needs a second question, default No | 15.3 |
-| G | `Cargo.toml` is the only source of the version; first installed version 0.2.0 | 15.2 |
-| H | The "work blocks" icon, also for the tray and the sidebar | 15.2 |
+| G | `Cargo.toml` is the only source of the version; first installed version 0.2.0 | **15.2** |
+| H | The "work blocks" icon, also for the tray and the sidebar | **15.2** |
 | I | `worklog-mcp.exe` is in the same setup, which closes it if it runs | 15.3 |
 | J | Start with Windows, off by default, never tracking by itself, with `tauri-plugin-autostart` | 15.4 |
 | K | A native message when the app cannot start; no log file | **15.1** |
 | L | The app refuses to start in another program's private storage | **15.1** |
 
-The reasons and the alternatives are in the proposal. The rest of this document is about 15.1.
+The reasons and the alternatives are in the proposal. The rest of this document is about 15.1 and
+15.2.
 
 ### Two apps (D)
 
@@ -91,6 +92,35 @@ from Claude, `%APPDATA%` itself resolves to the normal place (checked on 2026-12
 fails, the app does not start.
 
 `worklog-mcp` makes only the first check, because it never creates a file of the database.
+
+### One version (G)
+
+- The only source is `version` under `[workspace.package]` in the root `Cargo.toml`.
+  `tauri.conf.json` has none, so Tauri takes the one of the app's Cargo package. `package.json` and
+  its lock file have none either.
+- About asks the running app with `getVersion()`, which `core:default` permits. In the browser
+  preview it shows `0.0.0-example`.
+- A test starts `worklog-mcp --version` and compares it with the app's Cargo version, and fails if
+  `tauri.conf.json` gets a version again.
+- `0.1.0` in the published examples and in the golden files of tests is example text. A new
+  version does not change them.
+
+### The icon (H)
+
+| Drawing in `src-tauri/icons/source` | Used for |
+|---|---|
+| `app.svg`, the approved six blocks | All sizes of the app icon from 24 pixels, the sidebar, the browser tab |
+| `small.svg`, three larger steps | 16 pixels in `icon.ico`; the tray while not tracking |
+| `small-tracking.svg`, the same with a green dot | The tray while tracking |
+
+- `npm run icons` creates the files from the drawings with `tauri icon` and puts the simple drawing
+  into `icon.ico`. It keeps only the files `tauri.conf.json` lists and the two tray icons; those for
+  phones and the Store are not kept. Do not run `tauri icon` directly: it would bring them back.
+- The steps have no green, unlike the top block of the app icon: green in the tray only ever
+  means tracking. The dot is at the bottom right, where it was before; it covers
+  the foot of the tallest step.
+- The edges of the simple drawing are on whole pixels at 16 and 32 pixels. Windows scales the tray
+  icon itself at other display scales.
 
 ## Consequences
 

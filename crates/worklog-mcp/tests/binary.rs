@@ -281,6 +281,43 @@ fn stdin_closed_before_the_handshake_is_a_normal_end() {
     assert_eq!(stdout, Vec::<String>::new());
 }
 
+/// Both programs are installed together, so they carry one version (ADR-0024). Tauri takes the
+/// app's from its Cargo package, unless `tauri.conf.json` sets another one.
+#[test]
+fn the_version_is_the_one_of_the_app() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let config =
+        std::fs::read_to_string(root.join("apps/desktop/src-tauri/tauri.conf.json")).unwrap();
+    let config: Value = serde_json::from_str(&config).unwrap();
+    assert_eq!(config.get("version"), None);
+
+    let metadata = Command::new(env!("CARGO"))
+        .args([
+            "metadata",
+            "--no-deps",
+            "--offline",
+            "--format-version",
+            "1",
+        ])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(metadata.status.success());
+    let metadata: Value = serde_json::from_slice(&metadata.stdout).unwrap();
+    let app = metadata["packages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|package| package["name"] == "worklog-desktop")
+        .unwrap();
+
+    let printed = String::from_utf8(run(&["--version"]).stdout).unwrap();
+    assert_eq!(
+        printed.trim_end().strip_prefix("worklog-mcp "),
+        app["version"].as_str()
+    );
+}
+
 #[test]
 fn version_is_printed_and_a_bad_command_line_is_refused_on_stderr() {
     let version = run(&["--version"]);

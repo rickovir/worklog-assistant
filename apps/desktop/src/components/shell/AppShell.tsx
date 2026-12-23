@@ -13,6 +13,7 @@ import {
   Square,
   type LucideIcon,
 } from "lucide-react";
+import appIcon from "../../../src-tauri/icons/source/app.svg";
 import type { TrackerStatus } from "../../api";
 import { appLabel, formatTime, idleLabel, titleLabel } from "../../lib/format";
 import type { Page } from "../../lib/navigation";
@@ -137,9 +138,7 @@ export function AppShell({
       </a>
       <aside className="flex w-60 shrink-0 flex-col gap-4 border-r border-subtle bg-surface p-3 max-[900px]:w-16 max-[900px]:items-center max-[900px]:px-2">
         <div className="flex items-center gap-2 px-2 pt-1 max-[900px]:px-0">
-          <span className="inline-flex size-7 items-center justify-center rounded-lg bg-accent text-accent-fg" aria-hidden>
-            <Clock3 size={16} strokeWidth={2.5} />
-          </span>
+          <img src={appIcon} alt="" className="size-7 shrink-0" />
           <span className={cx("text-md font-semibold", railHidden)}>Worklog</span>
         </div>
 
