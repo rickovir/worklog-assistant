@@ -34,7 +34,7 @@ import { addDays, todayKey } from "./lib/format";
 import { DATED_PAGES, PAGES, isTyping, useNavigation, type Page } from "./lib/navigation";
 import { Card, CardBody, CardHeader, SegmentedControl, TabPanel, Tabs, useToast } from "./ui";
 import { Info } from "lucide-react";
-import { version as APP_VERSION } from "../package.json";
+import { getVersion } from "@tauri-apps/api/app";
 
 /**
  * The local calendar date, checked every 30 s while the window is visible. Every render
@@ -67,6 +67,8 @@ export default function App() {
   const [recovered, setRecovered] = useState<TrackingSession[]>([]);
   const [privacy, setPrivacy] = useState<PrivacyPolicy | null>(null);
   const [privacyVersion, setPrivacyVersion] = useState(0);
+  // Null until the app has answered, and if it cannot.
+  const [version, setVersion] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   // The date Log to Jira was opened for, or null. It stays when midnight passes, so a draft
   // left open while the window is hidden keeps its day.
@@ -100,6 +102,7 @@ export default function App() {
     const report = (e: unknown) => setError(errorMessage(e));
     api.takeRecoveredSessions().then(setRecovered).catch(report);
     api.getPrivacySettings().then(setPrivacy).catch(report);
+    getVersion().then(setVersion).catch(report);
   }, []);
 
   // Tracking starts and stops only on this explicit action.
@@ -296,7 +299,7 @@ export default function App() {
           {privacy && <PrivacyPanel policy={privacy} onChange={updatePrivacy} />}
           <ClaudeSettings />
           <Card>
-            <CardHeader icon={<Info size={18} />} title="About" description={`Worklog Assistant ${APP_VERSION}`} />
+            <CardHeader icon={<Info size={18} />} title="About" description={version ? `Worklog Assistant ${version}` : "Worklog Assistant"} />
             <CardBody className="max-w-3xl space-y-2 text-sm text-muted">
               <p>
                 Your activity stays on this computer, in a local database. Nothing is sent anywhere on its own: GitHub

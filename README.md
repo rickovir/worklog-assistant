@@ -76,8 +76,8 @@ and log the time again.
 ### Running in the background
 
 Minimizing or closing (**X**) the window hides it, taskbar button included. The app and a
-running tracking session go on, and an icon near the clock shows which: with a dot while
-tracking, plain when not (ADR-0023). Windows 11 usually keeps new icons under the **^**
+running tracking session go on, and an icon near the clock shows which: three steps, with a
+green dot while tracking (ADR-0023). Windows 11 usually keeps new icons under the **^**
 arrow; drag it to the taskbar to keep it in sight. The first time, a message explains this.
 
 - **Click the icon** to open the window as you left it. Starting the app a second time does
@@ -261,6 +261,14 @@ npm run tauri build -- --no-bundle
 
 A release build upgrades the real database when it has a newer version of it, after a verified
 backup. `npm run tauri dev -- --release` is a release build too.
+
+### Version and icon
+
+The version of the app and of `worklog-mcp` is `version` under `[workspace.package]` in `Cargo.toml`,
+and nowhere else. Settings, About shows it, and so does `worklog-mcp --version`.
+
+The icons are drawn in `apps/desktop/src-tauri/icons/source`. After changing a drawing, run
+`npm run icons` in `apps/desktop`, not `tauri icon`, which would add files the app does not use.
 
 ### If the app does not start
 

@@ -1,7 +1,7 @@
 # Worklog Assistant – Phase 8 Stage 15 (an installable app) proposal
 
-- Status: Decisions A–L in §13 approved on 2026-12-22 (H: the "work blocks" icon). 15.1 is
-  implemented and waits for your trial; 15.2 to 15.5 are not started.
+- Status: Decisions A–L in §13 approved on 2026-12-22 (H: the "work blocks" icon). 15.1 and
+  15.2 are implemented and wait for your trial; 15.3 to 15.5 are not started.
 - Date: 2026-12-22
 - Scope: one `setup.exe` that installs, upgrades and removes the app and `worklog-mcp.exe` on
   your own PC, and a switch to start the app with Windows.

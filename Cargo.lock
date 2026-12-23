@@ -5162,7 +5162,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "worklog-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -5173,7 +5173,7 @@ dependencies = [
 
 [[package]]
 name = "worklog-correlation"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -5187,7 +5187,7 @@ dependencies = [
 
 [[package]]
 name = "worklog-credentials"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5199,7 +5199,7 @@ dependencies = [
 
 [[package]]
 name = "worklog-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "iana-time-zone",
@@ -5233,7 +5233,7 @@ dependencies = [
 
 [[package]]
 name = "worklog-drafting"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -5252,7 +5252,7 @@ dependencies = [
 
 [[package]]
 name = "worklog-evidence"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "serde",
@@ -5264,7 +5264,7 @@ dependencies = [
 
 [[package]]
 name = "worklog-exporter"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -5280,7 +5280,7 @@ dependencies = [
 
 [[package]]
 name = "worklog-git"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "serde",
@@ -5296,7 +5296,7 @@ dependencies = [
 
 [[package]]
 name = "worklog-github"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "serde",
@@ -5315,7 +5315,7 @@ dependencies = [
 
 [[package]]
 name = "worklog-gitlab"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "serde",
@@ -5334,7 +5334,7 @@ dependencies = [
 
 [[package]]
 name = "worklog-http"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -5347,7 +5347,7 @@ dependencies = [
 
 [[package]]
 name = "worklog-jira"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "serde",
@@ -5361,7 +5361,7 @@ dependencies = [
 
 [[package]]
 name = "worklog-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -5386,7 +5386,7 @@ dependencies = [
 
 [[package]]
 name = "worklog-storage"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -5403,7 +5403,7 @@ dependencies = [
 
 [[package]]
 name = "worklog-tracker"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "serde",
@@ -5416,7 +5416,7 @@ dependencies = [
 
 [[package]]
 name = "worklog-windows-monitor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "tracing",

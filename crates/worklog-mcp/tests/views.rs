@@ -94,16 +94,17 @@ fn golden_responses_from_the_1_2_example() {
 fn golden_status() {
     let now = utc("2026-12-07T05:30:00Z");
     let tz_name = Some("Asia/Jakarta".to_owned());
-    assert_golden(
-        "get_status",
-        &status(
-            DatabaseState::Ready,
-            Exposure::default(),
-            now,
-            &TZ,
-            tz_name.clone(),
-        ),
+    let mut ready = status(
+        DatabaseState::Ready,
+        Exposure::default(),
+        now,
+        &TZ,
+        tz_name.clone(),
     );
+    assert_eq!(ready.server_version, worklog_mcp::SERVER_VERSION);
+    // A fixed one in the file, so a new version does not change it.
+    ready.server_version = "0.1.0".to_owned();
+    assert_golden("get_status", &ready);
     let outdated = status(
         DatabaseState::ServerOutdated { found: 99 },
         with_activity(),

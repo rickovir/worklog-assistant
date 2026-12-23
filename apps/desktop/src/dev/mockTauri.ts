@@ -619,6 +619,9 @@ function setClaudeSettings(path: string, model: string): ClaudeOverview {
 function handle(cmd: string, args: Args): unknown {
   const date = (args?.date as string | undefined) ?? todayKey();
   switch (cmd) {
+    // getVersion() of @tauri-apps/api. The browser has no app to ask, so not a real version.
+    case "plugin:app|version":
+      return "0.0.0-example";
     case "get_status":
       return status();
     case "start_tracking":
