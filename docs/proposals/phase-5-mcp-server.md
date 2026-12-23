@@ -13,7 +13,9 @@
   tools (`server.rs`) and the `worklog-mcp` program, tested with temporary databases only,
   not yet with Claude Desktop or Claude Code. Stage 11.4 implemented: the prompt
   `draft_worklogs` (`prompts.rs`) and the schema document as a resource, tested the same
-  way. 11.5 is open.
+  way. Stage 11.5 implemented: `docs/schema/mcp-tools-v1.md` and README "Use with Claude";
+  it also changed how the server opens the database, because of Claude Desktop's container
+  (ADR-0021; this replaces `OpenMode::ReadOnly` in §2). The trial with your own data is open.
 - Date: 2026-12-16
 - Scope: a separate, read-only **MCP server** that lets Claude Desktop and Claude Code
   read your recorded work and your approved entries, so Claude can help you draft
@@ -278,8 +280,28 @@ and our tests):
   revision 2026-07-28 the SDK turns it into `invalid_params` (-32602), as that revision asks.
 - **Features:** none added; `macros` and `server` cover prompts and resources.
 
-**Not verified** (left for step 11.5): the current Claude Desktop config and
-`claude mcp add` syntax in §3.
+**Verified in step 11.5** (2026-12-22; the official documentation at code.claude.com,
+modelcontextprotocol.io and support.claude.com, and Claude Code 2.1.351):
+
+- **`claude mcp add`:** options, then the name, `--`, the program and its flags. Adding with
+  `--scope user`, reading back and removing worked with a scratch configuration. The default
+  scope is `local`: this project only.
+- **Claude Desktop config:** the JSON in §3 is right. Settings, Developer, Edit Config opens the
+  file; Claude Desktop must be quit completely afterwards.
+- **Code tab:** local sessions load the servers of `claude_desktop_config.json` as well as those
+  of Claude Code. The standalone command line does not.
+- **Prompt and resource in Claude Code:** `/mcp__worklog__draft_worklogs <start> <end>`, and
+  `@worklog:worklog://schema/activity-export-v1`.
+- **Output limits (§5):** a warning above 10,000 tokens; above 25,000 tokens or 50,000
+  characters the result is saved to a file, not cut. 48 KiB is just below the second limit.
+- **Claude Desktop's container:** redirects `%APPDATA%`, with a risk of data loss; the server now
+  guards against it (ADR-0021).
+
+**Could not be verified:** how Claude Desktop shows prompts and resources, and its limit for
+results; whether Claude Code counts the structured copy, the text copy or both; where Claude
+Desktop writes its logs (the two official pages disagree); which protocol revision the clients
+offer; that the Chat tab starts servers inside the container, as Code sessions do; and the
+server with a real client.
 
 Alternative considered: a hand-written JSON-RPC loop (initialize, tools/list,
 tools/call, prompts, resources). Fewer dependencies, but we would own protocol version

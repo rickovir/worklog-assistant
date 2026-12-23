@@ -1,14 +1,32 @@
 //! The database, read per call (proposal §2).
 //!
-//! Every read opens the database with [`OpenMode::ReadOnly`] (no `SQLITE_OPEN_CREATE`,
-//! `query_only = ON`, an unknown schema version refused), reads **one** snapshot through
-//! `worklog_exporter::document_from_store`, and closes it when the call ends. No
-//! connection or transaction is kept between calls, so WAL checkpoints are never held
-//! back. A missing file is reported, never created.
+//! Every read opens the database read-only (an unknown schema version is refused), reads
+//! **one** snapshot through `worklog_exporter::document_from_store`, and closes it when the
+//! call ends. No connection or transaction is kept between calls, so WAL checkpoints are
+//! never held back. A missing file is reported, never created.
+//!
+//! # Never touching the app's files
+//!
+//! Claude Desktop is a packaged app: Windows gives the programs it starts private copies of
+//! files under `%APPDATA%`, and puts files they create there too. A private `worklog.db`,
+//! `-wal` or `-shm` next to the app's real ones makes SQLite mix two databases, and a
+//! checkpoint then loses rows the app has saved (ADR-0021, "Claude Desktop's container").
+//! Therefore:
+//! - a database with a file in a package's private storage is refused;
+//! - with a `-wal`, the app has the database open: [`OpenMode::Observer`] shares its files
+//!   and never checkpoints. Both files are held open until SQLite has them, so that they
+//!   cannot disappear and be created anew;
+//! - without a `-wal`, the main file is complete: [`OpenMode::Immutable`] reads it alone and
+//!   creates nothing. A read during which the database changed is repeated.
 //!
 //! The reads are synchronous; [`crate::server`] runs them on `spawn_blocking`.
 
-use std::path::{Path, PathBuf};
+use std::ffi::OsStr;
+use std::fs::{File, OpenOptions};
+use std::io;
+use std::path::{Component, Path, PathBuf};
+use std::thread;
+use std::time::{Duration, SystemTime};
 
 use chrono::TimeZone;
 use thiserror::Error;
@@ -17,6 +35,11 @@ use worklog_exporter::{Contents, DateRange, ExportError, ExportOptions, document
 use worklog_storage::{OpenMode, SCHEMA_VERSION, SqliteStore, StoreOptions};
 
 use crate::config::Exposure;
+
+/// Attempts to open or read while the app is starting, stopping or writing.
+const ATTEMPTS: u32 = 5;
+/// Pause between them.
+const RETRY_DELAY: Duration = Duration::from_millis(100);
 
 /// Why a tool could not read the database. Every message says what to do.
 #[derive(Debug, Error)]
@@ -30,6 +53,11 @@ pub enum SourceError {
         /// The configured path.
         path: PathBuf,
     },
+    /// Windows shows this process a package's private copy instead of the app's file.
+    #[error(
+        "Not read, to protect your data: Claude Desktop shows worklog-mcp a private copy of the Worklog Assistant database instead of the real one. Use Claude Code in a normal terminal window, or see \"Use with Claude\" in the README"
+    )]
+    Redirected,
     /// The app migrated the database past what this server knows.
     #[error(
         "Worklog Assistant was updated; update worklog-mcp to the same version (database schema {found}, this server reads {expected})"
@@ -83,6 +111,8 @@ pub enum DatabaseState {
     Ready,
     /// No file at the configured path.
     Missing,
+    /// A private copy in a package's storage, not the app's file.
+    Redirected,
     /// Newer than this server (the app was updated).
     ServerOutdated {
         /// Version in the database.
@@ -147,23 +177,62 @@ impl Source {
         SCHEMA_VERSION
     }
 
-    /// Opens the database read-only. The store is closed when dropped; keep it no
-    /// longer than one call.
+    /// Opens the database read-only, without creating or changing any file. The store is
+    /// closed when dropped; keep it no longer than one call.
     ///
     /// # Errors
-    /// [`SourceError::Missing`] when there is no file (checked first, so nothing is ever
-    /// created), the schema and busy errors, or [`SourceError::Store`].
+    /// [`SourceError::Missing`] when there is no file, [`SourceError::Redirected`] for a
+    /// private copy (both checked first), the schema and busy errors, or
+    /// [`SourceError::Store`].
     pub fn open(&self) -> Result<SqliteStore, SourceError> {
+        self.open_unchanged().map(|(store, _)| store)
+    }
+
+    /// [`Self::open`], with the state of the main file when it is read alone: the read is
+    /// good only if [`Self::is_unchanged`] afterwards.
+    fn open_unchanged(&self) -> Result<(SqliteStore, Option<FileState>), SourceError> {
         if !self.db_path.is_file() {
             return Err(SourceError::Missing {
                 path: self.db_path.clone(),
             });
         }
-        Ok(SqliteStore::open(
-            &self.db_path,
-            OpenMode::ReadOnly,
-            self.options,
-        )?)
+        let (wal, shm) = (self.beside("-wal"), self.beside("-shm"));
+        for attempt in 1.. {
+            for file in [&self.db_path, &wal, &shm] {
+                refuse_private_copy(file)?;
+            }
+            let before = FileState::of(&self.db_path);
+            let Some(_wal) = hold(&wal)? else {
+                let store = SqliteStore::open(&self.db_path, OpenMode::Immutable, self.options);
+                // The app may have opened, migrated or closed the database meanwhile.
+                if self.is_unchanged(before) {
+                    return Ok((store?, Some(before)));
+                }
+                retry(attempt)?;
+                continue;
+            };
+            // A WAL without its index: the app is just opening or closing the database.
+            let Some(_shm) = hold(&shm)? else {
+                retry(attempt)?;
+                continue;
+            };
+            // Checking the schema version makes SQLite open both files.
+            let store = SqliteStore::open(&self.db_path, OpenMode::Observer, self.options)?;
+            return Ok((store, None));
+        }
+        Err(SourceError::Busy)
+    }
+
+    /// The database's file with `suffix` (`-wal`, `-shm`).
+    fn beside(&self, suffix: &str) -> PathBuf {
+        let mut path = self.db_path.clone().into_os_string();
+        path.push(suffix);
+        path.into()
+    }
+
+    /// Whether the main file is still as `before` and still complete on its own.
+    fn is_unchanged(&self, before: FileState) -> bool {
+        !self.beside("-wal").exists() && FileState::of(&self.db_path) == before
     }
 
     /// Opens and closes the database to report its state.
@@ -172,6 +241,7 @@ impl Source {
         match self.open() {
             Ok(_) => DatabaseState::Ready,
             Err(SourceError::Missing { .. }) => DatabaseState::Missing,
+            Err(SourceError::Redirected) => DatabaseState::Redirected,
             Err(SourceError::ServerOutdated { found, .. }) => {
                 DatabaseState::ServerOutdated { found }
             }
@@ -198,9 +268,115 @@ impl Source {
         options: &ExportOptions,
     ) -> Result<v1::ExportDocument, SourceError> {
         let days = range.resolve(tz)?;
-        let store = self.open()?;
-        let document = document_from_store(&store, &days, tz, options, self.contents())?;
-        drop(store);
-        Ok(document)
+        for attempt in 1.. {
+            let (store, alone) = self.open_unchanged()?;
+            let document = document_from_store(&store, &days, tz, options, self.contents());
+            drop(store);
+            if alone.is_none_or(|before| self.is_unchanged(before)) {
+                return Ok(document?);
+            }
+            retry(attempt)?;
+        }
+        Err(SourceError::Busy)
+    }
+}
+
+/// Size and time of the main file; any checkpoint changes them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileState(Option<(u64, SystemTime)>);
+
+impl FileState {
+    fn of(path: &Path) -> Self {
+        let state = path
+            .metadata()
+            .and_then(|meta| Ok((meta.len(), meta.modified()?)));
+        Self(state.ok())
+    }
+}
+
+/// Waits before the next attempt, or gives up after the last one.
+fn retry(attempt: u32) -> Result<(), SourceError> {
+    if attempt >= ATTEMPTS {
+        return Err(SourceError::Busy);
+    }
+    thread::sleep(RETRY_DELAY);
+    Ok(())
+}
+
+/// Opens an existing file so that it cannot be deleted while held; `None` if there is none.
+fn hold(path: &Path) -> Result<Option<File>, SourceError> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_SHARE_READ | FILE_SHARE_WRITE, as SQLite opens its files; not DELETE.
+        options.share_mode(0x1 | 0x2);
+    }
+    match options.open(path) {
+        Ok(file) => Ok(Some(file)),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(SourceError::Store(StoreError::Backend(Box::new(err)))),
+    }
+}
+
+/// Refuses `path` if the file behind it is in a package's private storage. The process has
+/// no package identity to ask for, but the resolved path of the file tells.
+fn refuse_private_copy(path: &Path) -> Result<(), SourceError> {
+    match path.canonicalize() {
+        Ok(real) if is_package_storage(&real) => Err(SourceError::Redirected),
+        Ok(_) => Ok(()),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(SourceError::Store(StoreError::Backend(Box::new(err)))),
+    }
+}
+
+/// Whether `path` is under `…\Packages\<package>\LocalCache`.
+fn is_package_storage(path: &Path) -> bool {
+    let names: Vec<&OsStr> = path
+        .components()
+        .filter_map(|part| match part {
+            Component::Normal(name) => Some(name),
+            _ => None,
+        })
+        .collect();
+    names.windows(3).any(|part| {
+        part[0].eq_ignore_ascii_case("Packages") && part[2].eq_ignore_ascii_case("LocalCache")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn package_storage_is_recognised_by_its_path() {
+        for private in [
+            r"\\?\C:\Users\me\AppData\Local\Packages\Claude_x\LocalCache\Roaming\app\worklog.db",
+            r"C:\Users\me\AppData\Local\packages\Other_y\localcache\Local\worklog.db",
+        ] {
+            assert!(is_package_storage(Path::new(private)), "{private}");
+        }
+        for real in [
+            r"C:\Users\me\AppData\Roaming\com.worklogassistant.desktop\worklog.db",
+            r"C:\Packages\worklog.db",
+            r"C:\Packages\LocalCache\worklog.db",
+        ] {
+            assert!(!is_package_storage(Path::new(real)), "{real}");
+        }
+    }
+
+    #[test]
+    fn a_read_alone_is_not_trusted_once_the_app_opened_or_changed_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = Source::new(dir.path().join("worklog.db"), Exposure::default());
+        std::fs::write(source.db_path(), b"one").unwrap();
+        let before = FileState::of(source.db_path());
+        assert!(source.is_unchanged(before));
+        std::fs::write(source.db_path(), b"three").unwrap();
+        assert!(!source.is_unchanged(before));
+        let before = FileState::of(source.db_path());
+        std::fs::write(source.beside("-wal"), b"").unwrap();
+        assert!(!source.is_unchanged(before));
     }
 }

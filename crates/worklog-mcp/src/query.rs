@@ -19,7 +19,7 @@ use worklog_exporter::{DateRange, MAX_RANGE_DAYS, timestamp, v1};
 
 use crate::SERVER_VERSION;
 use crate::config::Exposure;
-use crate::source::{DatabaseState, Source};
+use crate::source::{DatabaseState, Source, SourceError};
 use crate::views::{
     ChangedEntry, DatabaseStateView, DatabaseStatus, DatedEntry, DayRow, DayView, DaysView,
     DraftDay, EntriesView, EntryTotals, ExposureView, Group, GroupKey, Limits, RangeView,
@@ -333,6 +333,11 @@ pub fn status<Tz: TimeZone>(
                  once, or pass --db with the right path"
                     .to_owned(),
             ),
+        ),
+        DatabaseState::Redirected => (
+            DatabaseStateView::Redirected,
+            None,
+            Some(SourceError::Redirected.to_string()),
         ),
         DatabaseState::ServerOutdated { found } => (
             DatabaseStateView::ServerOutdated,

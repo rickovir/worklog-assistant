@@ -2,6 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-12-07
+- See also: ADR-0021 (the MCP server, the second process, which uses `OpenMode::Observer`
+  and `OpenMode::Immutable` instead of `ReadOnly`)
 
 ## Context
 
@@ -16,7 +18,7 @@ plugin is not a database concurrency mechanism.
   command handlers open their own.
 - **Every connection** sets: `journal_mode = WAL` (persistent; readers never block the
   writer), `busy_timeout = 5000 ms`, `foreign_keys = ON`, `synchronous = NORMAL`.
-  Read-only connections (`OpenMode::ReadOnly`, for MCP) also set `query_only = ON`.
+  Read-only connections (every other `OpenMode`) also set `query_only = ON`.
 - **Write transactions use `BEGIN IMMEDIATE`**, taking the write lock up front. A deferred
   transaction that upgrades from read to write can get `SQLITE_BUSY` immediately, which
   `busy_timeout` cannot resolve.

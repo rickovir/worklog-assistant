@@ -36,7 +36,7 @@ Set on every connection by `worklog-storage` (`connection.rs`):
 | `busy_timeout` | 5000 ms | Wait for locks instead of failing immediately |
 | `foreign_keys` | `ON` | Enforce `session_id` references |
 | `synchronous` | `NORMAL` | Safe with WAL; fewer fsyncs |
-| `query_only` | `ON` for `OpenMode::ReadOnly` only | Read-only consumers (future MCP server) cannot write |
+| `query_only` | `ON` for every mode but `ReadWriteMigrate` | Readers cannot write; the MCP server uses `Observer` and `Immutable` (ADR-0021) |
 
 Writes use `BEGIN IMMEDIATE`, one short transaction per tracker tick or command, with up
 to 3 retries (50/100/200 ms backoff) after `SQLITE_BUSY`/`SQLITE_LOCKED`.
@@ -45,7 +45,7 @@ to 3 retries (50/100/200 ms backoff) after `SQLITE_BUSY`/`SQLITE_LOCKED`.
 
 `PRAGMA user_version` holds the schema version. `OpenMode::ReadWriteMigrate` (the desktop
 app) applies pending migrations inside one `BEGIN IMMEDIATE` transaction that re-reads the
-version first, so concurrent first opens migrate once. `OpenMode::ReadOnly` refuses any
+version first, so concurrent first opens migrate once. Every other mode refuses any
 version other than the one it was built for. Released migrations are never edited; changes
 are appended as new migrations with an ADR.
 
