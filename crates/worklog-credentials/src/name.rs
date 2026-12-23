@@ -1,13 +1,52 @@
-//! Credential names: `WorklogAssistant/<provider>/<connection-id>`.
+//! Credential names, `WorklogAssistant/<provider>/<connection-id>`, and the entries of the
+//! Credential Manager they stand for.
 
 use std::fmt;
 
 use crate::CredentialError;
 
-/// Every name this app uses starts with this prefix.
+/// Every [`CredentialName`] starts with this prefix, also in the development app.
 pub const NAME_PREFIX: &str = "WorklogAssistant/";
 
 const MAX_CONNECTION_ID: usize = 128;
+
+/// Whose tokens a store works with (ADR-0024). The installed app and the development app
+/// have separate databases, and the app deletes tokens its own database does not know, so
+/// neither may see the tokens of the other.
+///
+/// Databases store the same [`CredentialName`]s in both; only the entry in the Credential
+/// Manager differs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CredentialSpace {
+    /// The installed app: `WorklogAssistant/<provider>/<connection-id>`.
+    Installed,
+    /// Debug builds and tests: `WorklogAssistant-dev/<provider>/<connection-id>`.
+    Development,
+}
+
+impl CredentialSpace {
+    /// What every entry of this space starts with. No prefix is the start of another one.
+    #[must_use]
+    pub const fn prefix(self) -> &'static str {
+        match self {
+            Self::Installed => NAME_PREFIX,
+            Self::Development => "WorklogAssistant-dev/",
+        }
+    }
+
+    /// The entry in the Credential Manager that holds `name`.
+    #[must_use]
+    pub fn target(self, name: &CredentialName) -> String {
+        format!("{}{}", self.prefix(), &name.text[NAME_PREFIX.len()..])
+    }
+
+    /// The name held by the entry `target`; `None` if it is not an entry of this space.
+    #[must_use]
+    pub fn name(self, target: &str) -> Option<CredentialName> {
+        let rest = target.strip_prefix(self.prefix())?;
+        CredentialName::parse(&format!("{NAME_PREFIX}{rest}")).ok()
+    }
+}
 
 /// Providers whose connections need a token. Local Git needs none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -43,8 +82,8 @@ impl CredentialProvider {
 
 /// The name of one connection's credential: `WorklogAssistant/<provider>/<connection-id>`.
 ///
-/// It identifies the credential and is not secret: it is what the database stores and
-/// what the Credential Manager shows. A connection id is 1–128 characters of lowercase
+/// It identifies the credential and is not secret: it is what the database stores and,
+/// for the installed app, what the Credential Manager shows (see [`CredentialSpace`]). A connection id is 1–128 characters of lowercase
 /// ASCII letters, digits and `. _ - : [ ]`, so a provider instance key such as
 /// `github.com` or `scm.example.com:8443` can be used, with a `-2` suffix for a second
 /// connection to the same instance.
@@ -186,6 +225,35 @@ mod tests {
             assert!(CredentialName::parse(foreign).is_err(), "{foreign}");
         }
         assert!(CredentialName::new(CredentialProvider::GitHub, &"a".repeat(129)).is_err());
+    }
+
+    #[test]
+    fn the_installed_and_the_development_app_never_share_an_entry() {
+        use CredentialSpace::{Development, Installed};
+        for provider in [
+            CredentialProvider::GitHub,
+            CredentialProvider::GitLab,
+            CredentialProvider::Jira,
+        ] {
+            let name = CredentialName::new(provider, "demo.example.com:8443-2").unwrap();
+            // Existing tokens of the installed app stay where they are.
+            assert_eq!(Installed.target(&name), name.as_str());
+            assert_eq!(
+                Development.target(&name),
+                format!(
+                    "WorklogAssistant-dev/{}/demo.example.com:8443-2",
+                    provider.as_str()
+                )
+            );
+            for (own, other) in [(Installed, Development), (Development, Installed)] {
+                assert_eq!(own.name(&own.target(&name)), Some(name.clone()));
+                assert_eq!(own.name(&other.target(&name)), None);
+                // `list` asks Windows for `<prefix>*`.
+                assert!(!other.target(&name).starts_with(own.prefix()));
+            }
+        }
+        assert_eq!(Development.name("WorklogAssistant-dev/bitbucket/x"), None);
+        assert_eq!(Development.name("gh:github.com:"), None);
     }
 
     #[test]

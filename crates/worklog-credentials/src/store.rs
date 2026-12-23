@@ -33,7 +33,8 @@ pub trait CredentialStore: fmt::Debug {
     /// [`CredentialError::Platform`] when the store fails.
     fn delete(&mut self, name: &CredentialName) -> Result<bool, CredentialError>;
 
-    /// Names of this app's credentials (`WorklogAssistant/…` only), sorted.
+    /// Names of the credentials in this store, sorted: only this app's, and only those of
+    /// the store's own [`crate::CredentialSpace`].
     ///
     /// # Errors
     /// [`CredentialError::Platform`] when the store fails.

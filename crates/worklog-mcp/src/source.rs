@@ -21,10 +21,9 @@
 //!
 //! The reads are synchronous; [`crate::server`] runs them on `spawn_blocking`.
 
-use std::ffi::OsStr;
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
@@ -32,7 +31,9 @@ use chrono::TimeZone;
 use thiserror::Error;
 use worklog_core::StoreError;
 use worklog_exporter::{Contents, DateRange, ExportError, ExportOptions, document_from_store, v1};
-use worklog_storage::{OpenMode, SCHEMA_VERSION, SqliteStore, StoreOptions};
+use worklog_storage::{
+    OpenMode, SCHEMA_VERSION, SqliteStore, StoreOptions, database_files, is_private_file,
+};
 
 use crate::config::Exposure;
 
@@ -196,13 +197,14 @@ impl Source {
                 path: self.db_path.clone(),
             });
         }
-        let (wal, shm) = (self.beside("-wal"), self.beside("-shm"));
+        let files = database_files(&self.db_path);
+        let [_, wal, shm] = &files;
         for attempt in 1.. {
-            for file in [&self.db_path, &wal, &shm] {
+            for file in &files {
                 refuse_private_copy(file)?;
             }
             let before = FileState::of(&self.db_path);
-            let Some(_wal) = hold(&wal)? else {
+            let Some(_wal) = hold(wal)? else {
                 let store = SqliteStore::open(&self.db_path, OpenMode::Immutable, self.options);
                 // The app may have opened, migrated or closed the database meanwhile.
                 if self.is_unchanged(before) {
@@ -212,7 +214,7 @@ impl Source {
                 continue;
             };
             // A WAL without its index: the app is just opening or closing the database.
-            let Some(_shm) = hold(&shm)? else {
+            let Some(_shm) = hold(shm)? else {
                 retry(attempt)?;
                 continue;
             };
@@ -223,16 +225,10 @@ impl Source {
         Err(SourceError::Busy)
     }
 
-    /// The database's file with `suffix` (`-wal`, `-shm`).
-    fn beside(&self, suffix: &str) -> PathBuf {
-        let mut path = self.db_path.clone().into_os_string();
-        path.push(suffix);
-        path.into()
-    }
-
     /// Whether the main file is still as `before` and still complete on its own.
     fn is_unchanged(&self, before: FileState) -> bool {
-        !self.beside("-wal").exists() && FileState::of(&self.db_path) == before
+        let [_, wal, _] = database_files(&self.db_path);
+        !wal.exists() && FileState::of(&self.db_path) == before
     }
 
     /// Opens and closes the database to report its state.
@@ -320,51 +316,19 @@ fn hold(path: &Path) -> Result<Option<File>, SourceError> {
     }
 }
 
-/// Refuses `path` if the file behind it is in a package's private storage. The process has
-/// no package identity to ask for, but the resolved path of the file tells.
+/// Refuses `path` if the file behind it is in a package's private storage. The app uses the
+/// same test before it opens the database.
 fn refuse_private_copy(path: &Path) -> Result<(), SourceError> {
-    match path.canonicalize() {
-        Ok(real) if is_package_storage(&real) => Err(SourceError::Redirected),
-        Ok(_) => Ok(()),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+    match is_private_file(path) {
+        Ok(true) => Err(SourceError::Redirected),
+        Ok(false) => Ok(()),
         Err(err) => Err(SourceError::Store(StoreError::Backend(Box::new(err)))),
     }
-}
-
-/// Whether `path` is under `…\Packages\<package>\LocalCache`.
-fn is_package_storage(path: &Path) -> bool {
-    let names: Vec<&OsStr> = path
-        .components()
-        .filter_map(|part| match part {
-            Component::Normal(name) => Some(name),
-            _ => None,
-        })
-        .collect();
-    names.windows(3).any(|part| {
-        part[0].eq_ignore_ascii_case("Packages") && part[2].eq_ignore_ascii_case("LocalCache")
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn package_storage_is_recognised_by_its_path() {
-        for private in [
-            r"\\?\C:\Users\me\AppData\Local\Packages\Claude_x\LocalCache\Roaming\app\worklog.db",
-            r"C:\Users\me\AppData\Local\packages\Other_y\localcache\Local\worklog.db",
-        ] {
-            assert!(is_package_storage(Path::new(private)), "{private}");
-        }
-        for real in [
-            r"C:\Users\me\AppData\Roaming\com.worklogassistant.desktop\worklog.db",
-            r"C:\Packages\worklog.db",
-            r"C:\Packages\LocalCache\worklog.db",
-        ] {
-            assert!(!is_package_storage(Path::new(real)), "{real}");
-        }
-    }
 
     #[test]
     fn a_read_alone_is_not_trusted_once_the_app_opened_or_changed_the_file() {
@@ -376,7 +340,8 @@ mod tests {
         std::fs::write(source.db_path(), b"three").unwrap();
         assert!(!source.is_unchanged(before));
         let before = FileState::of(source.db_path());
-        std::fs::write(source.beside("-wal"), b"").unwrap();
+        let [_, wal, _] = database_files(source.db_path());
+        std::fs::write(wal, b"").unwrap();
         assert!(!source.is_unchanged(before));
     }
 }

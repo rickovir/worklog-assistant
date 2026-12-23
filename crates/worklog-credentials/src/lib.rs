@@ -9,7 +9,9 @@
 //!   no other crate can make a `Secret` serializable.
 //! - [`CredentialStore`] is the port; [`WindowsCredentialStore`] the Win32 implementation
 //!   (Windows only); [`MemoryCredentialStore`] a fake for tests.
-//! - Only names under `WorklogAssistant/` can be expressed, so credentials of other tools
+//! - [`CredentialSpace`] keeps the tokens of the installed app and of debug builds apart: a
+//!   [`WindowsCredentialStore`] works with the entries of one space only (ADR-0024).
+//! - Only entries under the prefix of a space can be expressed, so credentials of other tools
 //!   (for example GitHub CLI's `gh:github.com:` or Git's `git:https://…`) can never be
 //!   read, written or deleted through this crate.
 #![deny(unsafe_code)]
@@ -29,7 +31,7 @@ mod windows;
 
 pub use error::{CredentialError, CredentialOperation};
 pub use memory::MemoryCredentialStore;
-pub use name::{CredentialName, CredentialProvider, NAME_PREFIX};
+pub use name::{CredentialName, CredentialProvider, CredentialSpace, NAME_PREFIX};
 pub use secret::{MAX_SECRET_BYTES, Secret};
 pub use store::CredentialStore;
 

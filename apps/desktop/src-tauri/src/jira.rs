@@ -12,7 +12,7 @@ use std::path::Path;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use tauri::State;
-use worklog_credentials::{CredentialStore, Secret, WindowsCredentialStore};
+use worklog_credentials::{CredentialStore, Secret};
 use worklog_http::{HttpClient, UreqClient, UreqWriteClient, WriteClient};
 use worklog_jira::{
     AccessReport, AccountEmail, CloudId, DEFAULT_QUERY, JiraApi, JiraEndpoint, JiraError, JiraSite,
@@ -25,6 +25,7 @@ use worklog_storage::{
 
 use crate::commands::{blocking, open};
 use crate::error::CommandError;
+use crate::identity;
 use crate::state::AppState;
 
 /// How the token was created, as you say; the app cannot tell.
@@ -138,7 +139,7 @@ pub(crate) fn with_outside<T>(work: impl FnOnce(&mut Outside<'_>) -> T) -> T {
         writer: &UreqWriteClient::default(),
         http: &UreqClient::default(),
         waiter: &SystemWaiter,
-        credentials: &mut WindowsCredentialStore::new(),
+        credentials: &mut identity::credential_store(),
     })
 }
 

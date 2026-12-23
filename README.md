@@ -113,8 +113,9 @@ Test-Path "$env:LOCALAPPDATA\Packages\Claude_*\LocalCache\Roaming\com.worklogass
   Claude Desktop, quit it, then move that private file to a backup folder. Leave the file in
   `%APPDATA%` alone.
 
-**Do not start the Worklog Assistant app itself from a Claude Desktop session**, for example with
-`npm run tauri dev`. The app has no such check, and this is how a private copy appears.
+**Start the Worklog Assistant app yourself, not from a Claude Desktop session**, where Claude Code
+could run `npm run tauri dev`. The app checks this before it opens the database and refuses to
+start with a message (ADR-0024).
 
 ### Build
 
@@ -187,7 +188,7 @@ not need titles.
 | `--exclude-window-titles` | No window titles |
 | `--exclude-notes` | No notes of your entries |
 | `--include-development-activity` | Adds your development activity |
-| `--db <path>` | Another database file |
+| `--db <path>` | Another database file, for example of the development app. The default is always the installed app's |
 
 In Claude Desktop, put them in `args`: `["--exclude-window-titles", "--exclude-notes"]`. In Claude
 Code, remove the server and add it again. Ask Claude "what can worklog see?" to check:
@@ -239,10 +240,34 @@ cd apps/desktop; npm install; npm run tauri dev
 ```
 
 The app may still be running in the tray when its window is gone. A hidden app locks its
-`.exe`, so `cargo build` fails until you quit it. An installed app and `npm run tauri dev`
-count as the same app: while one runs, starting the other only shows the first one's window.
+`.exe`, so `cargo build` fails until you quit it.
 
-The database lives in `%APPDATA%\com.worklogassistant.desktop\worklog.db`.
+**Debug and release builds are two separate apps** (ADR-0024), so development cannot change your
+real data. They can run side by side.
+
+| Build | Started with | Database | Tokens in Credential Manager |
+|---|---|---|---|
+| Release | the built `.exe` | `%APPDATA%\com.worklogassistant.desktop\worklog.db` | `WorklogAssistant/…` |
+| Debug | `npm run tauri dev` | `%APPDATA%\com.worklogassistant.desktop.dev\worklog.db` | `WorklogAssistant-dev/…` |
+
+The development app starts empty, and its connections have to be added there. There is no
+installer yet. To use the app with your real history, build and start the release version, from
+your own terminal and in `apps/desktop`:
+
+```powershell
+npm run tauri build -- --no-bundle
+..\..\target\release\worklog-assistant.exe
+```
+
+A release build upgrades the real database when it has a newer version of it, after a verified
+backup. `npm run tauri dev -- --release` is a release build too.
+
+### If the app does not start
+
+A message gives the reason, what to do and the database folder: the database was upgraded by a
+newer version, another program is using it (the message comes after about 20 seconds), the backup
+before an upgrade failed, the folder cannot be used, or the app was started inside another
+program's private storage. Nothing recorded is shown in it, and nothing is deleted.
 
 To work on the interface without the app or your data, run `npm run dev` in `apps/desktop`
 and open http://localhost:1420 in a browser: in development, outside the app, the pages are

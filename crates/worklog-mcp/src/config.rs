@@ -9,7 +9,9 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
-/// The desktop app's identifier: its data folder under `%APPDATA%`.
+/// The **installed** app's identifier: its data folder under `%APPDATA%`. The development
+/// app has a folder of its own (ADR-0024); the server reads that only with `--db`, also when
+/// the server itself is a debug build, so that Claude never gets test data by accident.
 pub const APP_IDENTIFIER: &str = "com.worklogassistant.desktop";
 /// The database file in that folder.
 pub const DATABASE_FILE: &str = "worklog.db";
@@ -193,6 +195,15 @@ mod tests {
                 .join("com.worklogassistant.desktop")
                 .join("worklog.db")
         );
+    }
+
+    #[test]
+    fn the_default_is_the_installed_apps_folder() {
+        let app: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../apps/desktop/src-tauri/tauri.conf.json"
+        ))
+        .unwrap();
+        assert_eq!(app["identifier"], APP_IDENTIFIER);
     }
 
     #[test]

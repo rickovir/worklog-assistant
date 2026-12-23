@@ -462,7 +462,10 @@ fn assert_fault_blocks_migration(fault: &dyn Fn(&Path)) {
         fault,
     )
     .unwrap_err();
-    assert!(matches!(err, StoreError::Backend(_)), "{err:?}");
+    let StoreError::Backend(source) = &err else {
+        panic!("{err:?}");
+    };
+    assert!(source.is::<crate::BackupError>(), "{err:?}");
 
     assert_eq!(
         std::fs::read(&db).unwrap(),

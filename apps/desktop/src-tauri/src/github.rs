@@ -10,7 +10,7 @@
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use tauri::State;
-use worklog_credentials::{CredentialProvider, Secret, WindowsCredentialStore};
+use worklog_credentials::{CredentialProvider, Secret};
 use worklog_evidence::{Provider, RemoteRepositoryKey, RepositoryRef, SyncRunStatus};
 use worklog_github::{
     GitHubApi, GitHubError, SyncOptions, SystemWaiter, WaitPolicy, check_access, check_token,
@@ -21,6 +21,7 @@ use worklog_storage::{EvidenceSource, EvidenceSourceId, NewEvidenceSource, Sqlit
 
 use crate::commands::{blocking, open};
 use crate::error::CommandError;
+use crate::identity;
 use crate::state::AppState;
 
 const INSTANCE: &str = "github.com";
@@ -178,7 +179,7 @@ fn source(store: &SqliteStore, id: i64) -> Result<EvidenceSource, CommandError> 
 /// The token of a connection, or an actionable error when it is gone.
 fn token(store: &SqliteStore, id: EvidenceSourceId) -> Result<Secret, CommandError> {
     store
-        .connection_secret(&WindowsCredentialStore::new(), id)?
+        .connection_secret(&identity::credential_store(), id)?
         .ok_or_else(|| CommandError::InvalidInput(GitHubError::TokenMissing.to_string()))
 }
 
@@ -203,7 +204,7 @@ fn repository(full_name: &str) -> Result<RemoteRepositoryKey, CommandError> {
 }
 
 fn overview(store: &SqliteStore) -> Result<GitHubOverview, CommandError> {
-    let credentials = WindowsCredentialStore::new();
+    let credentials = identity::credential_store();
     let mut connections = Vec::new();
     for source in github_sources(store)? {
         let (token_stored, token_error) = match store.connection_secret(&credentials, source.id) {
@@ -294,7 +295,7 @@ pub async fn add_github_connection(
         }
         let name = store.available_credential_name(CredentialProvider::GitHub, INSTANCE)?;
         let new = NewEvidenceSource::github(check.account.clone(), name);
-        let mut credentials = WindowsCredentialStore::new();
+        let mut credentials = identity::credential_store();
         store.add_connection(&mut credentials, &new, &secret, Utc::now())?;
         tracing::info!(login = %check.account.login, "GitHub connection added");
         Ok(GitHubTokenResult {
@@ -330,7 +331,7 @@ pub async fn replace_github_token(
                 check.account.login
             )));
         }
-        store.replace_connection_secret(&mut WindowsCredentialStore::new(), source.id, &secret)?;
+        store.replace_connection_secret(&mut identity::credential_store(), source.id, &secret)?;
         tracing::info!(source = source.id.0, "GitHub token replaced");
         Ok(GitHubTokenResult {
             login: check.account.login,
@@ -359,8 +360,7 @@ pub async fn remove_github_connection(
         };
         let mut store = open(&db)?;
         let source = self::source(&store, source_id)?;
-        let summary =
-            store.remove_evidence_source(source.id, &mut WindowsCredentialStore::new())?;
+        let summary = store.remove_evidence_source(source.id, &mut identity::credential_store())?;
         tracing::info!(source = source.id.0, ?summary, "GitHub connection removed");
         overview(&store)
     })
