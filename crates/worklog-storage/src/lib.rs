@@ -23,6 +23,7 @@ mod git_collector;
 mod jira;
 mod jira_worklogs;
 mod migrations;
+mod private_storage;
 mod projects;
 mod reporting;
 mod source_repositories;
@@ -87,6 +88,7 @@ pub use jira_worklogs::{
     JiraWorklogOutcome, JiraWorklogState, NewJiraWorklog, SavedJiraWorklog,
 };
 pub use migrations::{SCHEMA_VERSION, V1_TABLES};
+pub use private_storage::{database_files, is_private_database, is_private_file};
 pub use projects::{
     KnownClone, KnownRepository, MappingConflict, ProjectAliasId, ProjectDeletion, ProjectError,
     ProjectEvidenceCounts, StoredProject, StoredProjectAlias,

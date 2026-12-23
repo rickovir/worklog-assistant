@@ -97,8 +97,8 @@ Decision: the server never creates, checkpoints or deletes a file of the databas
   appeared, or the size or time of the file changed during the read, the read is repeated.
 
 With the fixed server, the same tests kept every row and gave correct answers or the refusal, and
-no private file appeared. The app itself has no such check: it must not be started from a Claude
-Desktop session.
+no private file appeared. Since Stage 15.1 the app makes the same check and refuses to start there
+(ADR-0024).
 
 ## Consequences
 

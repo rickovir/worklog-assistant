@@ -1,9 +1,10 @@
 //! Worklog Assistant desktop shell: wires the workspace crates into Tauri.
 //!
-//! Startup recovers sessions abandoned by a crash (never resuming them) and spawns the
-//! tracker thread in the stopped state. Tracking starts only from the `start_tracking`
-//! command or the tray menu. Minimizing and closing the window hide it in the tray. On exit,
-//! a running session is finished as `interrupted`.
+//! Before any window exists, startup opens the database ([`startup`]) and recovers sessions
+//! abandoned by a crash (never resuming them); if that fails, a message says why and the app
+//! ends. It then spawns the tracker thread in the stopped state. Tracking starts only from the
+//! `start_tracking` command or the tray menu. Minimizing and closing the window hide it in
+//! the tray. On exit, a running session is finished as `interrupted`.
 
 mod categories;
 mod commands;
@@ -13,27 +14,32 @@ mod git;
 mod github;
 mod gitlab;
 mod hiding;
+mod identity;
 mod jira;
 mod posting;
 mod projects;
 mod review;
+mod startup;
 mod state;
 mod tray;
 mod tray_state;
 mod window;
 mod window_context;
 
-use std::sync::{Arc, Mutex};
+use std::io::ErrorKind;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use chrono::Utc;
 use tauri::{App, AppHandle, Emitter, Manager, RunEvent};
 use worklog_core::{SystemClock, TrackerConfig};
-use worklog_storage::{OpenMode, SqliteStore, StoreOptions};
-use worklog_tracker::{Engine, Tracker, TrackerEvent, recover_interrupted_sessions};
+use worklog_storage::StoreOptions;
+use worklog_tracker::{Engine, Tracker, TrackerEvent};
 use worklog_windows_monitor::{WindowsForegroundSource, WindowsInputSource};
 
+use crate::identity::IDENTITY;
+use crate::startup::{Opened, StartupError};
 use crate::state::AppState;
-use crate::tray_state::TrayState;
+use crate::tray_state::{APP_NAME, TrayState};
 use crate::window::MainWindow;
 
 /// Event carrying the new [`worklog_tracker::TrackerStatus`].
@@ -48,9 +54,11 @@ const DATABASE_FILE: &str = "worklog.db";
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     init_logging();
+    let mut context = tauri::generate_context!();
+    // Before anything uses it: the data folder and the single-instance check follow it.
+    context.config_mut().identifier = IDENTITY.identifier.to_owned();
     let app = tauri::Builder::default()
-        // First, so a second start ends before anything else runs, above all `setup`, which
-        // opens the database.
+        // First, so a second start ends in `build`, before the database is opened.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             window::open(app);
         }))
@@ -154,8 +162,17 @@ pub fn run() {
             review::allocate_time,
             review::add_unobserved_time,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("tauri application failed to build");
+
+    // Here, because `build` has ended a second start and `run` creates the window.
+    match open_database(&app) {
+        Ok(database) => app.manage(Mutex::new(Some(database))),
+        Err((err, folder)) => {
+            startup::show_error(APP_NAME, &err.message(folder.as_deref()));
+            std::process::exit(1);
+        }
+    };
 
     app.run(|handle, event| match event {
         // Nothing prevents an exit once it is requested.
@@ -171,26 +188,29 @@ pub fn run() {
     });
 }
 
-fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
-    let data_dir = app.path().app_data_dir()?;
-    std::fs::create_dir_all(&data_dir)?;
-    let db_path = data_dir.join(DATABASE_FILE);
-    tracing::info!(path = %db_path.display(), "opening database");
+/// The open database and its path, from [`open_database`] to [`setup`].
+type Database = (Opened, PathBuf);
 
-    // This connection migrates the schema, runs recovery, then belongs to the tracker.
-    let mut store = SqliteStore::open(
-        &db_path,
-        OpenMode::ReadWriteMigrate,
-        StoreOptions::default(),
-    )?;
-    let recovered = recover_interrupted_sessions(&mut store, Utc::now())?;
-    let interrupted = store.mark_interrupted_jira_worklogs(Utc::now())?;
-    if interrupted > 0 {
-        tracing::warn!(
-            interrupted,
-            "worklogs were being sent when the app last closed"
-        );
+/// Opens the database in the app's data folder. An error comes with the folder, if known.
+fn open_database(app: &App) -> Result<Database, (StartupError, Option<PathBuf>)> {
+    let folder = app.path().app_data_dir().map_err(|err| {
+        tracing::error!(error = %err, "there is no data folder");
+        (StartupError::Folder(ErrorKind::NotFound), None)
+    })?;
+    let db_path = folder.join(DATABASE_FILE);
+    match startup::open(&db_path, StoreOptions::default()) {
+        Ok(opened) => Ok((opened, db_path)),
+        Err(err) => Err((err, Some(folder))),
     }
+}
+
+fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
+    let database = app
+        .state::<Mutex<Option<Database>>>()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    let (Opened { store, recovered }, db_path) = database.ok_or("the database is not open")?;
 
     let config = TrackerConfig::default();
     config.validate()?;

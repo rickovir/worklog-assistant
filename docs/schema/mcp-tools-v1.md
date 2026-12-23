@@ -38,7 +38,7 @@ its JSON export.
 | `--exclude-window-titles` | off | Hides every window title: `titleState` becomes `redacted`, `windowTitle` is `null` |
 | `--exclude-notes` | off | `note` of every entry is `null` |
 | `--include-development-activity` | off | Adds your commits, pull and merge requests, reviews, approvals and comments (1.2). While off, no event is read |
-| `--db <path>` or `--db=<path>` | `%APPDATA%\com.worklogassistant.desktop\worklog.db` | Another database file |
+| `--db <path>` or `--db=<path>` | `%APPDATA%\com.worklogassistant.desktop\worklog.db` | Another database file. The default is the installed app's, never the development app's (`com.worklogassistant.desktop.dev`) |
 | `--version`, `-V` | | Prints the version and ends |
 
 Without `--exclude-window-titles`, titles follow the app's own title setting and privacy

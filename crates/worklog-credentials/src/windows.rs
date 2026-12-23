@@ -21,28 +21,33 @@ use windows_sys::Win32::Security::Credentials::{
 use zeroize::Zeroize;
 
 use crate::{
-    CredentialError, CredentialName, CredentialOperation, CredentialStore, NAME_PREFIX, Secret,
+    CredentialError, CredentialName, CredentialOperation, CredentialSpace, CredentialStore, Secret,
 };
 
 const COMMENT: &str = "Worklog Assistant connection token";
 
-/// The current user's Windows Credential Manager.
-#[derive(Default)]
+/// The current user's Windows Credential Manager, limited to one [`CredentialSpace`].
 pub struct WindowsCredentialStore {
-    _private: (),
+    space: CredentialSpace,
 }
 
 impl WindowsCredentialStore {
-    /// The store of the user running this process.
+    /// The tokens of `space`, of the user running this process. There is no default: the
+    /// caller says whose tokens it means.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub const fn new(space: CredentialSpace) -> Self {
+        Self { space }
+    }
+
+    /// The entry that holds `name`, NUL-terminated.
+    fn target(&self, name: &CredentialName) -> Vec<u16> {
+        wide(&self.space.target(name))
     }
 }
 
 impl fmt::Debug for WindowsCredentialStore {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("WindowsCredentialStore")
+        write!(f, "WindowsCredentialStore({:?})", self.space)
     }
 }
 
@@ -145,7 +150,7 @@ impl CredentialStore for WindowsCredentialStore {
     ) -> Result<(), CredentialError> {
         let user_name = user_name.map(wide);
         let result = write_blob(
-            &wide(name.as_str()),
+            &self.target(name),
             user_name.as_deref(),
             secret.expose().as_bytes(),
         );
@@ -159,7 +164,7 @@ impl CredentialStore for WindowsCredentialStore {
     }
 
     fn get(&self, name: &CredentialName) -> Result<Option<Secret>, CredentialError> {
-        let target = wide(name.as_str());
+        let target = self.target(name);
         let mut credential: *mut CREDENTIALW = ptr::null_mut();
         // SAFETY: `target` is NUL-terminated and alive for the call; `credential` is a
         // valid out-pointer. On success Windows allocates the result, freed by CredBuffer.
@@ -195,7 +200,7 @@ impl CredentialStore for WindowsCredentialStore {
     }
 
     fn delete(&mut self, name: &CredentialName) -> Result<bool, CredentialError> {
-        let target = wide(name.as_str());
+        let target = self.target(name);
         // SAFETY: `target` is NUL-terminated and alive for the call.
         let ok = unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) };
         if ok != 0 {
@@ -216,7 +221,7 @@ impl CredentialStore for WindowsCredentialStore {
     }
 
     fn list(&self) -> Result<Vec<CredentialName>, CredentialError> {
-        let filter = wide(&format!("{NAME_PREFIX}*"));
+        let filter = wide(&format!("{}*", self.space.prefix()));
         let mut count: u32 = 0;
         let mut array: *mut *mut CREDENTIALW = ptr::null_mut();
         // SAFETY: `filter` is NUL-terminated and alive for the call; `count` and `array`
@@ -258,12 +263,9 @@ impl CredentialStore for WindowsCredentialStore {
                 }
                 std::slice::from_raw_parts(credential.TargetName, len)
             };
-            // Anything that is not exactly this app's format is ignored, never touched.
-            if let Ok(name) = String::from_utf16(target)
-                .ok()
-                .map(|text| CredentialName::parse(&text))
-                .transpose()
-                && let Some(name) = name
+            // Anything that is not exactly this space's format is ignored, never touched.
+            if let Ok(target) = String::from_utf16(target)
+                && let Some(name) = self.space.name(&target)
             {
                 names.push(name);
             }
@@ -277,8 +279,15 @@ impl CredentialStore for WindowsCredentialStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CredentialProvider;
 
     const TOKEN: &str = "ghp_Win32ErrorPathSecret";
+    /// Tests stay away from the installed app's tokens.
+    const SPACE: CredentialSpace = CredentialSpace::Development;
+
+    fn unique(provider: CredentialProvider, label: &str) -> CredentialName {
+        CredentialName::new(provider, &format!("unit-{label}-{}", std::process::id())).unwrap()
+    }
 
     fn platform_code(err: &CredentialError, operation: CredentialOperation) -> u32 {
         match *err {
@@ -292,7 +301,7 @@ mod tests {
 
     #[test]
     fn an_oversized_blob_is_a_platform_error_without_the_secret() {
-        let name = format!("{NAME_PREFIX}github/unit-oversized-{}", std::process::id());
+        let name = SPACE.target(&unique(CredentialProvider::GitHub, "oversized"));
         let blob = TOKEN.repeat(200); // far beyond CRED_MAX_CREDENTIAL_BLOB_SIZE
         let err = write_blob(&wide(&name), None, blob.as_bytes()).unwrap_err();
         let code = platform_code(&err, CredentialOperation::Write);
@@ -311,7 +320,7 @@ mod tests {
 
     #[test]
     fn an_over_long_target_is_a_platform_error() {
-        let name = format!("{NAME_PREFIX}github/{}", "x".repeat(40_000));
+        let name = format!("{}github/{}", SPACE.prefix(), "x".repeat(40_000));
         let err = write_blob(&wide(&name), None, TOKEN.as_bytes()).unwrap_err();
         assert_ne!(platform_code(&err, CredentialOperation::Write), 0);
     }
@@ -357,12 +366,8 @@ mod tests {
 
     #[test]
     fn credentials_are_generic_per_user_and_not_roaming() {
-        let mut store = WindowsCredentialStore::new();
-        let name = CredentialName::parse(&format!(
-            "{NAME_PREFIX}github/unit-props-{}",
-            std::process::id()
-        ))
-        .unwrap();
+        let mut store = WindowsCredentialStore::new(SPACE);
+        let name = unique(CredentialProvider::GitHub, "props");
         store
             .put(
                 &name,
@@ -370,7 +375,7 @@ mod tests {
                 &Secret::new(TOKEN.to_owned()).unwrap(),
             )
             .unwrap();
-        let properties = raw_properties(name.as_str());
+        let properties = raw_properties(&SPACE.target(&name));
         store.delete(&name).unwrap();
         assert_eq!(
             properties,
@@ -386,22 +391,18 @@ mod tests {
     #[test]
     fn other_applications_credentials_are_never_listed() {
         // A credential outside this app's format, even one that shares the prefix.
-        let foreign = format!("{NAME_PREFIX}unit-foreign-{}", std::process::id());
+        let foreign = format!("{}unit-foreign-{}", SPACE.prefix(), std::process::id());
         write_blob(&wide(&foreign), None, b"foreign").unwrap();
-        let listed = WindowsCredentialStore::new().list();
+        let listed = WindowsCredentialStore::new(SPACE).list();
         raw_delete(&foreign);
         let listed = listed.unwrap();
-        assert!(listed.iter().all(|name| name.as_str() != foreign));
+        assert!(listed.iter().all(|name| SPACE.target(name) != foreign));
     }
 
     #[test]
     fn missing_credentials_are_not_errors() {
-        let mut store = WindowsCredentialStore::new();
-        let name = CredentialName::parse(&format!(
-            "{NAME_PREFIX}gitlab/unit-missing-{}.invalid",
-            std::process::id()
-        ))
-        .unwrap();
+        let mut store = WindowsCredentialStore::new(SPACE);
+        let name = unique(CredentialProvider::GitLab, "missing");
         assert!(store.get(&name).unwrap().is_none());
         assert!(!store.delete(&name).unwrap());
     }

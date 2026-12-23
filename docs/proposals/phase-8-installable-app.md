@@ -1,12 +1,12 @@
 # Worklog Assistant – Phase 8 Stage 15 (an installable app) proposal
 
-- Status: Decisions A–L in §13 approved on 2026-12-22 (H: the "work blocks" icon). Nothing is
-  implemented.
+- Status: Decisions A–L in §13 approved on 2026-12-22 (H: the "work blocks" icon). 15.1 is
+  implemented and waits for your trial; 15.2 to 15.5 are not started.
 - Date: 2026-12-22
 - Scope: one `setup.exe` that installs, upgrades and removes the app and `worklog-mcp.exe` on
   your own PC, and a switch to start the app with Windows.
 - Replaces the outline in §12 of `phase-7-background-tray.md`.
-- ADR-0024 will record the decisions. ADR-0003 (concurrency), ADR-0005 (tracking semantics)
+- ADR-0024 records the decisions and how 15.1 works. ADR-0003 (concurrency), ADR-0005 (tracking semantics)
   and ADR-0010 (migration safety) do not change.
 
 ## 1. What you will see
@@ -151,9 +151,9 @@ The Claude desktop app is a packaged Windows app, and Windows gives it private c
 - Throwaway tests on 2026-12-22 showed that this mix **loses saved rows without an error**, and that
   removing the old copy is not enough: rows can also be lost if Claude's process opens the database
   first (ADR-0021).
-- `worklog-mcp.exe` now refuses such a database and never writes to its files (Stage 11.5). **The app
-  has no such check**: do not start it from Claude. Step 15.1 adds one (L).
-- Moving the old private copy aside is a separate task that waits for your approval.
+- `worklog-mcp.exe` now refuses such a database and never writes to its files (Stage 11.5). Since
+  step 15.1 the app refuses to start there too (L).
+- The old private copy was moved to a backup folder on 2026-12-23, with your approval.
 
 ## 6. Uninstalling (F)
 

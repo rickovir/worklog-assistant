@@ -65,8 +65,17 @@ pub(crate) fn backup_before_upgrade(
         }
         Err(err) => {
             remove_quietly(&backup);
-            Err(err)
+            Err(as_backup_error(err))
         }
+    }
+}
+
+/// Makes a failure of SQLite while copying, such as a full disk, recognisable as a failed
+/// backup. A locked database stays [`StoreError::Busy`].
+fn as_backup_error(err: StoreError) -> StoreError {
+    match err {
+        StoreError::Backend(source) if !source.is::<BackupError>() => fail(source.to_string()),
+        other => other,
     }
 }
 

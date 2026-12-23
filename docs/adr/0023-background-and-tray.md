@@ -102,7 +102,8 @@ session would not be saved.
   which the message explains.
 - Windows 11 normally puts new icons under the ^ arrow and an app cannot change that. Until
   the icon is pinned, nothing on screen shows that tracking runs.
-- An installed app and `npm run tauri dev` count as the same app. A hidden app also locks its
+- An installed app and `npm run tauri dev` count as the same app (until ADR-0024, which makes
+  debug builds a separate app). A hidden app also locks its
   `.exe` against a new build.
 - Drafts kept in memory (ADR-0022) survive hiding, not quitting.
 - If another program shows the hidden window, it is empty until it is opened from the tray.

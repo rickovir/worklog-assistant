@@ -44,7 +44,12 @@ worklog-storage.workspace = true
 worklog-tracker.workspace = true
 worklog-windows-monitor.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+# The message when the app cannot start (ADR-0024).
+windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging"] }
+
 [dev-dependencies]
+rusqlite.workspace = true
 tempfile.workspace = true
 
 [lints]

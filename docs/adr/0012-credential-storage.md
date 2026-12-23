@@ -1,6 +1,7 @@
 # ADR-0012: Credential storage
 
-- Status: Accepted
+- Status: Accepted. ADR-0024 adds a second prefix, `WorklogAssistant-dev/`, for the entries of
+  debug builds and tests; the names in the database are unchanged
 - Date: 2026-12-08
 - Implements: ADR-0009 § Credentials
 

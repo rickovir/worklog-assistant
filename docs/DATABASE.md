@@ -15,6 +15,14 @@ connector), ADR-0017 (window context resolver) and ADR-0018 (time correlation).
 the WAL side files `worklog.db-wal` and `worklog.db-shm`, and one verified backup per
 schema upgrade (`worklog.db.pre-v<N>.bak`, see [Schema versioning](#schema-versioning)).
 
+Debug builds are a separate app and use `%APPDATA%\com.worklogassistant.desktop.dev\worklog.db`
+(ADR-0024). `worklog-mcp` reads the first folder unless it is started with `--db`.
+
+Before it opens or creates anything there, the app checks that Windows does not redirect
+`worklog.db`, `-wal` or `-shm` into a package's private storage
+(`…\Packages\<name>\LocalCache`), as it does for programs started by Claude Desktop, and that new
+files would not go there. Otherwise it refuses to start: mixing two copies loses rows (ADR-0021).
+
 ## Conventions
 
 - **Timestamps:** UTC, milliseconds since the Unix epoch, `INTEGER`. Never local time.
@@ -56,7 +64,8 @@ existing database, `ReadWriteMigrate` writes `worklog.db.pre-v<N>.bak` with `VAC
 a separate connection: `integrity_check` is `ok`, the `user_version` matches, and every
 table equals the database row for row. If verification fails the backup is removed and
 nothing is migrated. Restore: close the app, copy the `.bak` over `worklog.db`, delete
-any leftover `-wal`/`-shm`. See ADR-0010.
+any leftover `-wal`/`-shm`. See ADR-0010. If the database is newer, locked or cannot be backed up,
+the app shows a message and exits (ADR-0024).
 
 | Version | Migration | Adds |
 |---|---|---|
@@ -205,7 +214,7 @@ secret, a token or a credential-bearing URL.
 
 | Table | Kind | Contents |
 |---|---|---|
-| `evidence_sources` | Configuration | One connection: `local_git`, `github` (`github.com`) or one `gitlab` instance (`base_url`, `https://` only); your account id and login; the Credential Manager name (`WorklogAssistant/<provider>/<connection-id>`, unique), never the secret: the token is in the Windows Credential Manager (ADR-0012). |
+| `evidence_sources` | Configuration | One connection: `local_git`, `github` (`github.com`) or one `gitlab` instance (`base_url`, `https://` only); your account id and login; the Credential Manager name (`WorklogAssistant/<provider>/<connection-id>`, unique; debug builds store the same text and keep the token under `WorklogAssistant-dev/…`, ADR-0024), never the secret: the token is in the Windows Credential Manager (ADR-0012). |
 | `remote_repositories` | Configuration | Repository identity `host`, `port` (`NULL` = default), `path`, all normalised; unique on `(host, ifnull(port, 0), path)`. Optional provider facts (`provider`, `instance`, `provider_repo_id`, `fork_parent_id`). `excluded` flag. |
 | `local_clones` | Configuration | A worktree: `worktree_key` (normalised path, unique), path, Git dir, `root_commits` (JSON array, a hint only), `excluded` flag. |
 | `clone_remotes` | Configuration | Remote name → remote repository, per clone. |
@@ -426,7 +435,8 @@ the schema stayed at version 9. Measured in a release build: 31 days of 5,000 ro
 
 ## Inspecting the database
 
-Read-only, while the app may be running:
+Read-only, while the app may be running. Do this in your own terminal, not from a Claude Desktop
+session (ADR-0021):
 
 ```powershell
 python -c "import sqlite3,sys; c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro', uri=True); print(c.execute('select id,status from tracking_sessions').fetchall())" "$env:APPDATA\com.worklogassistant.desktop\worklog.db"

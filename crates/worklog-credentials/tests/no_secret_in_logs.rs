@@ -10,7 +10,8 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 use worklog_credentials::{
-    CredentialName, CredentialProvider, CredentialStore, Secret, WindowsCredentialStore,
+    CredentialName, CredentialProvider, CredentialSpace, CredentialStore, Secret,
+    WindowsCredentialStore,
 };
 
 fn secret(text: &str) -> Secret {
@@ -49,7 +50,7 @@ fn secrets_never_appear_in_logs_or_diagnostics() {
 
     let mut diagnostics = String::new();
     tracing::subscriber::with_default(subscriber, || {
-        let mut store = WindowsCredentialStore::new();
+        let mut store = WindowsCredentialStore::new(CredentialSpace::Development);
         store.put(&name, Some("me"), &secret(TOKEN)).unwrap();
         let read = store.get(&name).unwrap().unwrap();
         diagnostics.push_str(&format!("{read:?} {store:?} {name:?} {name}"));
